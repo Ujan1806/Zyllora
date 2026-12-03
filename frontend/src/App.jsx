@@ -12,6 +12,8 @@ import { OnboardingPage } from './pages/OnboardingPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TutorWorkspacePage } from './pages/TutorWorkspacePage';
+import { QuizzesPage } from './pages/QuizzesPage';
+import { QuizSessionPage } from './pages/QuizSessionPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 export default function App() {
@@ -63,6 +65,22 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <SettingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/quizzes"
+            element={
+              <ProtectedRoute>
+                <QuizzesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/quizzes/:quizId"
+            element={
+              <ProtectedRoute>
+                <QuizSessionPage />
               </ProtectedRoute>
             }
           />

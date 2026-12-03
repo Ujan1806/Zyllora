@@ -11,6 +11,8 @@ from app.schemas.tutor import (
     ChatMessageResponse,
     SessionDetailResponse,
     CreateSessionRequest,
+    UpdateSessionRequest,
+    ClearSessionResponse,
 )
 from app.services.ai.factory import get_llm_provider
 from app.services.retrieval_service import retrieval_service
@@ -82,6 +84,53 @@ class TutorService:
         return SessionDetailResponse(
             session=SessionResponse(**session),
             messages=[ChatMessageResponse(**m) for m in messages],
+        )
+
+    def update_session(
+        self,
+        session_id: str,
+        user_id: str,
+        request: UpdateSessionRequest,
+    ) -> SessionResponse:
+        """Updates title and/or mode for an owned study session."""
+        updated = document_db.update_session(
+            session_id=session_id,
+            user_id=user_id,
+            title=request.title,
+            mode=request.mode,
+        )
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error_code": "SESSION_NOT_FOUND",
+                    "message": "Study session not found or you do not have permission to modify it.",
+                },
+            )
+        return SessionResponse(**updated)
+
+    def clear_session(
+        self,
+        session_id: str,
+        user_id: str,
+    ) -> ClearSessionResponse:
+        """Clears all message history in a session while retaining the session record."""
+        session = document_db.get_session(session_id, user_id)
+        if not session:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "error_code": "SESSION_NOT_FOUND",
+                    "message": "Study session not found or access denied.",
+                },
+            )
+
+        cleared_count = document_db.clear_session_messages(session_id, user_id)
+        return ClearSessionResponse(
+            success=True,
+            session_id=session_id,
+            cleared_messages_count=cleared_count,
+            message="Conversation history cleared successfully.",
         )
 
     def delete_session(self, session_id: str, user_id: str) -> bool:

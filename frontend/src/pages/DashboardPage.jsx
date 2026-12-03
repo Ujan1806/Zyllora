@@ -17,6 +17,8 @@ import {
   Loader2,
   X,
   Layers,
+  Search,
+  ArrowUpDown,
 } from 'lucide-react';
 import { Sidebar } from '../components/Sidebar';
 import { DocumentViewerModal } from '../components/DocumentViewerModal';
@@ -32,6 +34,10 @@ export const DashboardPage = () => {
   const [documents, setDocuments] = useState([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
   const [activeViewerDoc, setActiveViewerDoc] = useState(null);
+
+  // Search & Sort states
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
 
   // Upload states
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -217,6 +223,30 @@ export const DashboardPage = () => {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
+  const formatRelativeTime = (dateStr) => {
+    if (!dateStr) return '';
+    const date = new Date(dateStr);
+    const now = new Date();
+    const diffSec = Math.floor((now - date) / 1000);
+    if (diffSec < 60) return 'Just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
+    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  };
+
+  const filteredAndSortedDocs = documents
+    .filter((doc) => doc.title.toLowerCase().includes(searchQuery.toLowerCase()))
+    .sort((a, b) => {
+      if (sortBy === 'newest') return new Date(b.created_at) - new Date(a.created_at);
+      if (sortBy === 'oldest') return new Date(a.created_at) - new Date(b.created_at);
+      if (sortBy === 'title_asc') return a.title.localeCompare(b.title);
+      if (sortBy === 'title_desc') return b.title.localeCompare(a.title);
+      if (sortBy === 'pages_desc') return (b.page_count || 0) - (a.page_count || 0);
+      if (sortBy === 'size_desc') return (b.file_size || 0) - (a.file_size || 0);
+      return 0;
+    });
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex">
       {/* Sidebar Navigation */}
@@ -268,6 +298,13 @@ export const DashboardPage = () => {
               </p>
             </div>
             <div className="flex items-center gap-3">
+              <Link
+                to="/quizzes"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-colors shadow-sm"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>Practice Quizzes</span>
+              </Link>
               <Link
                 to="/settings"
                 className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-slate-900 border border-slate-800 rounded-xl hover:bg-slate-800 transition-colors"
@@ -369,20 +406,62 @@ export const DashboardPage = () => {
 
           {/* Document Library Section */}
           <section className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-semibold text-white">Your Document Library</h3>
                 <p className="text-xs text-slate-400">
-                  Manage uploaded textbooks, lecture slides, and notes.
+                  Search, sort, and launch AI study sessions from your academic PDFs.
                 </p>
               </div>
-              <button
-                onClick={loadDocuments}
-                className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800"
-              >
-                <RotateCw className="w-3.5 h-3.5" />
-                <span>Refresh</span>
-              </button>
+
+              {/* Search, Sort & Refresh Bar */}
+              <div className="flex items-center space-x-2 flex-wrap sm:flex-nowrap">
+                {/* Search Box */}
+                <div className="relative flex-1 sm:w-56">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search documents..."
+                    className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-2 text-slate-500 hover:text-white"
+                      title="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Sort Selector */}
+                <div className="flex items-center space-x-1 bg-slate-900 border border-slate-800 rounded-xl px-2 py-1">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="bg-transparent text-xs text-slate-300 focus:outline-none cursor-pointer"
+                  >
+                    <option value="newest" className="bg-slate-950 text-slate-200">Newest</option>
+                    <option value="oldest" className="bg-slate-950 text-slate-200">Oldest</option>
+                    <option value="title_asc" className="bg-slate-950 text-slate-200">Title (A-Z)</option>
+                    <option value="title_desc" className="bg-slate-950 text-slate-200">Title (Z-A)</option>
+                    <option value="pages_desc" className="bg-slate-950 text-slate-200">Most Pages</option>
+                    <option value="size_desc" className="bg-slate-950 text-slate-200">Largest Size</option>
+                  </select>
+                </div>
+
+                <button
+                  onClick={loadDocuments}
+                  className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800"
+                  title="Refresh library"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {loadingDocs ? (
@@ -400,9 +479,23 @@ export const DashboardPage = () => {
                   Upload an academic PDF using the panel above. Once processed, it will appear here with page count, status, and searchable text chunks.
                 </p>
               </div>
+            ) : filteredAndSortedDocs.length === 0 ? (
+              <div className="p-12 rounded-2xl bg-slate-900/30 border border-slate-800/80 text-center flex flex-col items-center justify-center space-y-3">
+                <Search className="w-8 h-8 text-slate-500 opacity-60" />
+                <h4 className="text-sm font-semibold text-slate-300">No matching documents found</h4>
+                <p className="text-xs text-slate-500">
+                  No uploaded files match the search query "{searchQuery}".
+                </p>
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 border border-indigo-500/30 text-xs font-medium transition-colors"
+                >
+                  Clear search
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {documents.map((doc) => {
+                {filteredAndSortedDocs.map((doc) => {
                   const isReady = doc.status === 'ready';
                   const isProcessing = doc.status === 'processing';
                   const isFailed = doc.status === 'failed';
@@ -445,9 +538,13 @@ export const DashboardPage = () => {
                           <h4 className="text-sm font-semibold text-white truncate" title={doc.title}>
                             {doc.title}
                           </h4>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            Uploaded {formatDate(doc.created_at)}
-                          </p>
+                          <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+                            <span>Uploaded {formatDate(doc.created_at)}</span>
+                            <span>•</span>
+                            <span className="text-indigo-400/90 font-medium">
+                              Active {formatRelativeTime(doc.updated_at || doc.created_at)}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Metadata Pills */}
@@ -485,6 +582,14 @@ export const DashboardPage = () => {
                               >
                                 <Sparkles className="w-3.5 h-3.5" />
                                 <span>AI Tutor</span>
+                              </Link>
+                              <Link
+                                to={`/quizzes?documentId=${doc.id}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-indigo-500/40 hover:bg-slate-800 text-indigo-300 text-xs font-medium transition-colors"
+                                title="Generate a practice quiz from this document"
+                              >
+                                <HelpCircle className="w-3.5 h-3.5" />
+                                <span>Quiz</span>
                               </Link>
                               <button
                                 onClick={() => setActiveViewerDoc(doc)}

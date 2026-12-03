@@ -338,4 +338,275 @@ export const apiClient = {
 
     return await response.json();
   },
+
+  /**
+   * Download / stream binary PDF file bytes: GET /api/v1/documents/{documentId}/file
+   */
+  async fetchDocumentFileBlob(documentId, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/documents/${documentId}/file`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to load PDF document file');
+    }
+
+    return await response.blob();
+  },
+
+  /**
+   * Rename or update mode for a study session: PATCH /api/v1/tutor/sessions/{sessionId}
+   */
+  async renameTutorSession(sessionId, title, mode, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const payload = {};
+    if (title !== undefined && title !== null) payload.title = title;
+    if (mode !== undefined && mode !== null) payload.mode = mode;
+
+    const response = await fetch(`${API_BASE_URL}/tutor/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to update study session');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Clear message history in a study session: POST /api/v1/tutor/sessions/{sessionId}/clear
+   */
+  async clearTutorSession(sessionId, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/tutor/sessions/${sessionId}/clear`, {
+      method: 'POST',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to clear study session conversation');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Update student learning preferences in backend: PATCH /api/v1/auth/preferences
+   */
+  async updatePreferences(preferences, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/auth/preferences`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify(preferences),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to update preferences on server');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * ==========================================
+   * QUIZZES & ASSESSMENT API METHODS (WEEK 5)
+   * ==========================================
+   */
+
+  /**
+   * Extract candidate study topics for a document: GET /api/v1/quizzes/topics/{documentId}
+   */
+  async getDocumentTopics(documentId, token) {
+    if (!token || !documentId) return { document_id: documentId, topics: [] };
+
+    const response = await fetch(`${API_BASE_URL}/quizzes/topics/${documentId}`, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      return { document_id: documentId, topics: [] };
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Generate a new MCQ quiz from a processed document: POST /api/v1/quizzes/generate
+   */
+  async generateQuiz(payload, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/quizzes/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to generate quiz from document');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * List all quizzes & attempt summaries for user: GET /api/v1/quizzes
+   */
+  async listQuizzes(documentId, token) {
+    if (!token) return [];
+
+    let url = `${API_BASE_URL}/quizzes`;
+    if (documentId) {
+      url += `?document_id=${encodeURIComponent(documentId)}`;
+    }
+
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to load quiz history');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Get quiz questions (without answers) for taking: GET /api/v1/quizzes/{quizId}
+   */
+  async getQuiz(quizId, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/quizzes/${quizId}`, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to load quiz');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Submit quiz answers for server-side grading: POST /api/v1/quizzes/{quizId}/submit
+   */
+  async submitQuiz(quizId, answers, timeSpentSeconds, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/quizzes/${quizId}/submit`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        answers,
+        time_spent_seconds: timeSpentSeconds,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to grade quiz submission');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Get completed quiz results & attempt history: GET /api/v1/quizzes/{quizId}/results
+   */
+  async getQuizResults(quizId, attemptId, token) {
+    if (!token) throw new Error('Authentication required');
+
+    let url = `${API_BASE_URL}/quizzes/${quizId}/results`;
+    if (attemptId) {
+      url += `?attempt_id=${encodeURIComponent(attemptId)}`;
+    }
+
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to load quiz results');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Delete quiz: DELETE /api/v1/quizzes/{quizId}
+   */
+  async deleteQuiz(quizId, token) {
+    if (!token) throw new Error('Authentication required');
+
+    const response = await fetch(`${API_BASE_URL}/quizzes/${quizId}`, {
+      method: 'DELETE',
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to delete quiz');
+    }
+
+    return await response.json();
+  },
 };

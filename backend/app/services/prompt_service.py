@@ -15,7 +15,7 @@ class PromptService:
             "- Use accessible, friendly language and avoid dense jargon.\n"
             "- Define every technical term in simple terms as soon as you introduce it.\n"
             "- Use vivid real-world analogies to make abstract concepts instantly click.\n"
-            "- Keep sentence structures clear and digestible."
+            "- Keep sentence structures clear, approachable, and digestible."
         ),
         "detailed": (
             "PEDAGOGICAL MODE: DETAILED / ACADEMIC DEPTH\n"
@@ -29,13 +29,27 @@ class PromptService:
             "- Break down the answer or problem-solving process into clear, numbered logical steps.\n"
             "- For each step, explain clearly WHAT is being done and WHY it is required.\n"
             "- Never skip reasoning steps or jump to conclusions without showing the bridge.\n"
-            "- Use structured lists with clear milestones."
+            "- Use structured lists with clear milestones and logical progression."
         ),
         "example_based": (
             "PEDAGOGICAL MODE: EXAMPLE-BASED / PRACTICAL APPLICATION\n"
             "- Prioritize concrete, realistic worked examples and practical scenarios.\n"
             "- Show how the theory applies to actual data, code, or tangible situations.\n"
             "- Include an illustrative case study or worked problem to solidify understanding."
+        ),
+        "socratic": (
+            "PEDAGOGICAL MODE: SOCRATIC / GUIDED INQUIRY\n"
+            "- Do NOT immediately give away the complete solution or full final answer.\n"
+            "- Guide the student towards discovering the answer themselves through scaffolded hints and thought-provoking questions.\n"
+            "- Break down the problem into smaller milestones and prompt the student to reflect on key concepts from their material.\n"
+            "- Provide 1-2 guiding questions in 'guiding_questions' that help the student take the next step."
+        ),
+        "exam_prep": (
+            "PEDAGOGICAL MODE: EXAM PREPARATION / HIGH-YIELD REVIEW\n"
+            "- Highlight high-yield definitions, core formulas, and critical concepts examiners look for.\n"
+            "- Outline the exact structure of a high-scoring academic answer (e.g., Definition -> Working Mechanism -> Practical Significance).\n"
+            "- Formulate 1-2 realistic practice self-test questions in 'practice_questions' based directly on the uploaded material.\n"
+            "- MANDATORY DISCLAIMER: Explicitly state that these are illustrative practice questions derived from the study document, and never claim or imply that they predict actual university exam questions."
         ),
     }
 
@@ -60,7 +74,9 @@ class PromptService:
             "   - 'key_points': An array of 2-5 crisp takeaway bullets.\n"
             "   - 'example': An illustrative example or worked problem (if applicable).\n"
             "   - 'citations': An array of Citation objects containing 'page_number' (integer), 'chunk_id' (string), and 'excerpt' (exact brief supporting quote from that page).\n"
-            "   - 'grounded': Boolean (true if answered using the provided passages, false if information was missing).\n\n"
+            "   - 'grounded': Boolean (true if answered using the provided passages, false if information was missing).\n"
+            "   - 'practice_questions': Array of strings containing self-test questions if in Exam Prep mode (otherwise null/empty).\n"
+            "   - 'guiding_questions': Array of strings containing discovery prompts if in Socratic mode (otherwise null/empty).\n\n"
             f"=== {mode_instruction} ==="
         )
 

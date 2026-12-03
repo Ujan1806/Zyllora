@@ -50,7 +50,7 @@ Open `backend/.env` in your editor and configure:
 ```powershell
 pytest -v
 ```
-*(Runs 27 automated tests verifying JWT auth, PDF processing, semantic vector embeddings, RAG retrieval ranking, prompt injection firewall, and cross-user isolation)*
+*(Runs 37 automated tests verifying JWT auth, PDF processing, semantic vector embeddings, RAG retrieval ranking, prompt injection firewall, all 6 tutor modes, session lifecycle, quiz generation QC, server-side grading, and cross-user isolation)*
 
 ### Step 7: Launch the FastAPI Backend Server
 ```powershell
@@ -58,21 +58,35 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 The backend API is now running at:
 - **Base URL**: `http://localhost:8000`
-- **Interactive OpenAPI Docs**: `http://localhost:8000/docs`
-- **Health Check Endpoint**: `http://localhost:8000/api/v1/health`
-- **Documents Endpoint**: `http://localhost:8000/api/v1/documents`
-- **Tutor Chat Endpoint**: `http://localhost:8000/api/v1/tutor/chat`
+- **Swagger Documentation**: `http://localhost:8000/docs`
+- **Health Check**: `http://localhost:8000/api/v1/health`
+- **Documents API**: `http://localhost:8000/api/v1/documents`
+- **Tutor Chat API**: `http://localhost:8000/api/v1/tutor/chat`
+- **Tutor Sessions API**: `http://localhost:8000/api/v1/tutor/sessions`
+- **Quizzes API**: `http://localhost:8000/api/v1/quizzes`
+- **Preferences API**: `http://localhost:8000/api/v1/auth/preferences`
 
 ---
 
-## 2. Frontend Setup
+## 2. Database Migrations (Supabase PostgreSQL)
+
+In your Supabase project's **SQL Editor**, execute the migration scripts in numerical sequence:
+1. `database/migrations/001_initial_schema.sql` (Creates core tables, auth trigger, and RLS policies)
+2. `database/migrations/002_storage_and_documents.sql` (Creates private `documents` storage bucket)
+3. `database/migrations/003_pgvector_and_embeddings.sql` (Enables pgvector, HNSW index, and semantic search RPC)
+4. `database/migrations/004_tutor_modes_and_preferences.sql` (Enables all 6 tutor modes, preferred_mode profile column, and index optimizations)
+5. `database/migrations/005_quizzes_and_assessments.sql` (Extends quizzes, quiz_questions, and quiz_attempts with QC metadata and scoring fields)
+
+---
+
+## 3. Frontend Setup
 
 ### Step 1: Open a new PowerShell terminal and navigate to frontend
 ```powershell
 cd frontend
 ```
 
-### Step 2: Install Node Dependencies
+### Step 2: Install npm dependencies
 ```powershell
 npm install
 ```
@@ -82,27 +96,27 @@ Copy `.env.example` to `.env`:
 ```powershell
 Copy-Item .env.example .env
 ```
-Open `frontend/.env` and update:
-- `VITE_API_BASE_URL`: `http://localhost:8000/api/v1`
-- `VITE_SUPABASE_URL`: Your Supabase Project URL (`https://<ref>.supabase.co`)
-- `VITE_SUPABASE_ANON_KEY`: Your Supabase Anon Public Key (Found in Supabase Dashboard > Project Settings > API)
+Open `frontend/.env` and verify:
+```env
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-key-here
+VITE_API_BASE_URL=http://localhost:8000/api/v1
+```
 
-*(Note: Even without Supabase cloud keys, the frontend includes an **Instant Demo Mode** allowing complete testing of drag-and-drop PDF uploads, background processing status, and the interactive AI Tutor Workspace!)*
-
-### Step 4: Launch the Frontend Development Server
+### Step 4: Run the React Development Server
 ```powershell
 npm run dev
 ```
-Open your browser at:
-- **Frontend App**: `http://localhost:5173`
+Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ---
 
-## 3. Supabase Database & Vector Setup
+## 4. Verification Checklist
 
-1. Log in to [Supabase](https://supabase.com).
-2. Create a new project or select an existing one.
-3. Open the **SQL Editor** in your Supabase Dashboard.
-4. Run `database/migrations/001_initial_schema.sql` (Creates core tables with RLS).
-5. Run `database/migrations/002_storage_and_documents.sql` (Creates private storage bucket with user-isolated RLS).
-6. Run `database/migrations/003_pgvector_and_embeddings.sql` (Enables pgvector, HNSW cosine index, and vector similarity search function).
+1. **Health Check:** Open [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health) -> `{"status":"ok","version":"1.0.0","service":"zyllora-backend"}`
+2. **Interactive UI:** Navigate to [http://localhost:5173](http://localhost:5173).
+3. **Authentication:** Log in via Supabase or click "Demo Login" to test all authenticated views.
+4. **Upload Document:** Drop a university syllabus or textbook PDF in the Dashboard.
+5. **Study Workspace:** Click "AI Tutor" to launch the multi-panel study environment with integrated PDF reader and interactive page citations.
+6. **Switch Modes:** Test explanations in Beginner, Detailed, Step-by-Step, Example-Based, Socratic, and Exam Prep modes.
+7. **Session Controls:** Rename session, search sessions, clear chat history, and customize default preferences in Settings.

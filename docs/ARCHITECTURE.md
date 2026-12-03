@@ -58,14 +58,15 @@ Zyllora is structured as a decoupled full-stack platform optimized for security,
    - Policies strictly enforce `auth.uid() = user_id` for SELECT, INSERT, UPDATE, and DELETE operations.
    - Cross-user data leakage is blocked at the database engine level.
 
-4. **Private Storage Security:**
+4. **Private Storage Security & Authenticated PDF Streaming:**
    - Storage bucket `documents` is marked `public = false`.
    - Access policies strictly verify `auth.uid() = (storage.foldername(name))[1]`.
    - Filenames are sanitized on ingestion to eliminate path traversal characters (`..`, `/`, `\`).
+   - Binary PDF streaming endpoint `GET /api/v1/documents/{document_id}/file` enforces document ownership before streaming raw PDF bytes with `Content-Disposition: inline` and private cache-control.
 
 ---
 
-## 3. PDF Upload & Document Processing Pipeline (Week 2)
+## 3. PDF Upload & Document Processing Pipeline
 
 ```
 [Student Uploads PDF]
@@ -108,7 +109,7 @@ Zyllora is structured as a decoupled full-stack platform optimized for security,
 
 ---
 
-## 4. AI Tutor & Semantic RAG Engine Architecture (Week 3)
+## 4. AI Tutor, Semantic RAG & Study Workspace Architecture
 
 ### A. Provider-Independent AI Architecture
 All text generation and embedding logic is abstracted behind `BaseLLMProvider` and `BaseEmbeddingProvider` interfaces:
@@ -135,32 +136,70 @@ The system prompt contains a hard firewall:
 3. Citations must only be emitted for genuine page numbers provided in the context tags.
 4. If information is missing, the tutor explicitly admits it and sets `grounded = false`.
 
-### C. Adaptive Pedagogical Modes
-- `beginner`: Plain language, simple analogies, intuitive definitions.
-- `detailed`: Comprehensive academic explanation, formal definitions, deep coverage.
-- `step_by_step`: Numbered sequential problem-solving steps with justifications.
-- `example_based`: Practical worked examples and real-world applications.
+### C. Complete 6 Pedagogical Interaction Modes
+1. `beginner`: Plain language, simple analogies, definitions for unfamiliar terms.
+2. `detailed`: In-depth academic breakdowns, formal definitions, theoretical rigor.
+3. `step_by_step`: Numbered sequential problem-solving steps with explicit bridges.
+4. `example_based`: Practical worked examples and realistic application scenarios.
+5. `socratic`: Guiding discovery inquiry, scaffolds, progressive hints without immediately revealing solutions.
+6. `exam_prep`: High-yield scoring definitions, model academic answer formats, practice questions, and mandatory disclaimer.
+
+### D. Study Workspace & Document Viewing (Week 4)
+- **Bidirectional Source Navigation:** Clicking any `[Page X]` citation automatically navigates the PDF Viewer to that page and highlights the cited excerpt.
+- **Workspace Layout Options:**
+  - `split`: Synchronized side-by-side view (PDF reader + AI tutor chat).
+  - `chat`: Focus mode for natural conversational inquiry.
+  - `doc`: Full-width document reading and note inspection.
+  - Mobile responsive tab bar switching between Chat and PDF.
+- **Dual Viewer Modes:**
+  - `native`: Authenticated PDF streaming embed with page-by-page controls.
+  - `extracted`: Clean formatted text reader with zoom controls and char counts.
+- **Session Lifecycle & History:**
+  - Auto-generated session titles based on the initial query.
+  - Inline title editing (`PATCH /api/v1/tutor/sessions/{id}`).
+  - Message history clearing (`POST /api/v1/tutor/sessions/{id}/clear`).
+  - Searchable session drawer.
+- **Persistent Student Preferences:**
+  - Explanation complexity, preferred tutor mode, and learning goals stored in PostgreSQL `profiles` table.
 
 ---
 
-## 5. Repository & Directory Structure
+## 5. Quiz Generation & Student Assessment Engine (Week 5)
+
+- **Controlled MCQ Pipeline (`quiz_service.py`):**
+  1. Verifies ownership and ensures document status is `ready`.
+  2. Samples distributed chunks for `entire_document` scope or runs semantic + keyword retrieval for `topic` scope.
+  3. Invokes provider-independent structured LLM (`GeneratedQuizPayload`) under strict prompt-injection isolation.
+  4. Executes Quality Control filtering:
+     - 4 non-empty, distinct answer choices.
+     - Single valid `correct_option_index` (`0..3`).
+     - Mandatory explanation and verified `source_page` within document/chunk bounds + `source_excerpt`.
+     - Deduplication via normalized text & Jaccard token overlap (`>= 0.80`).
+  5. Persists verified questions in `quizzes` and `quiz_questions`.
+- **Zero Answer Leakage & Server-Side Grading:**
+  - `GET /api/v1/quizzes/{quiz_id}` returns `QuizQuestionPublic` schemas (never exposing `correct_option_index` or `explanation` before submission).
+  - `POST /api/v1/quizzes/{quiz_id}/submit` computes score, percentage, and correctness strictly server-side and records every attempt in `quiz_attempts`.
+
+---
+
+## 6. Repository & Directory Structure
 
 ```
 zyllora/
 ├── frontend/               # React + Vite web client
 │   ├── src/
-│   │   ├── components/     # Navbar, Sidebar, Footer, DocumentViewerModal, ProtectedRoute
-│   │   ├── pages/          # Landing, Login, Signup, ForgotPassword, Onboarding, Dashboard, Settings, TutorWorkspacePage
+│   │   ├── components/     # Navbar, Sidebar, Footer, DocumentViewerModal, PdfViewer, ProtectedRoute
+│   │   ├── pages/          # Landing, Login, Signup, ForgotPassword, Onboarding, Dashboard, Settings, TutorWorkspacePage, QuizzesPage, QuizSessionPage
 │   │   ├── context/        # AuthContext (Supabase Auth & preview mode)
-│   │   ├── services/       # Supabase client & FastAPI client (upload, list, tutor chat, sessions)
+│   │   ├── services/       # Supabase client & FastAPI client (upload, list, tutor chat, file download, sessions, quizzes)
 │   │   └── index.css       # Tailwind directives & sleek theme styling
 │   ├── .env.example
 │   └── package.json
 ├── backend/                # FastAPI application
 │   ├── app/
 │   │   ├── dependencies/   # Supabase JWT token verification
-│   │   ├── routers/        # Health, Auth, Documents, and Tutor endpoints
-│   │   ├── schemas/        # Pydantic v2 data models (tutor, document, health, auth)
+│   │   ├── routers/        # Health, Auth, Documents, Tutor, and Quizzes endpoints
+│   │   ├── schemas/        # Pydantic v2 data models (tutor, document, quiz, health, auth)
 │   │   ├── services/
 │   │   │   ├── ai/         # Base interfaces, Gemini, OpenAI, Mock, and Factory
 │   │   │   ├── pdf_service.py
@@ -169,16 +208,17 @@ zyllora/
 │   │   │   ├── retrieval_service.py
 │   │   │   ├── prompt_service.py
 │   │   │   ├── tutor_service.py
+│   │   │   ├── quiz_service.py
 │   │   │   ├── storage_service.py
 │   │   │   └── document_db.py
 │   │   ├── config.py       # Pydantic Settings & configurable limits
 │   │   └── main.py         # Application entry point, CORS, error handling
-│   ├── tests/              # Pytest automated test suite (27 unit & integration tests)
+│   ├── tests/              # Pytest automated test suite (37 unit & integration tests)
 │   ├── .env.example
 │   ├── pytest.ini
 │   └── requirements.txt
 ├── database/
-│   └── migrations/         # 001_initial_schema.sql, 002_storage_and_documents.sql, 003_pgvector_and_embeddings.sql
+│   └── migrations/         # 001_initial_schema.sql .. 005_quizzes_and_assessments.sql
 ├── docs/                   # Architecture, Database, Windows Setup guides
 ├── .gitignore
 └── README.md

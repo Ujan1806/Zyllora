@@ -60,3 +60,48 @@ def test_auth_me_with_valid_jwt():
         assert data["onboarding_completed"] is True
     finally:
         settings.SUPABASE_JWT_SECRET = original_secret
+
+
+def test_update_learning_preferences():
+    """Verifies that student learning preferences can be updated and retrieved."""
+    test_secret = "test-secret-key-32-bytes-long-123456"
+    original_secret = settings.SUPABASE_JWT_SECRET
+    settings.SUPABASE_JWT_SECRET = test_secret
+
+    try:
+        user_id = "user-pref-test-4444"
+        payload = {
+            "sub": user_id,
+            "email": "student_pref@university.edu",
+            "role": "authenticated",
+            "aud": "authenticated",
+        }
+        token = jwt.encode(payload, test_secret, algorithm="HS256")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # 1. Update preferences
+        update_payload = {
+            "full_name": "Updated Student",
+            "field_of_study": "Biomedical Engineering",
+            "explanation_level": "advanced",
+            "preferred_mode": "socratic",
+            "learning_goal": "problem_solving",
+        }
+        patch_res = client.patch("/api/v1/auth/preferences", headers=headers, json=update_payload)
+        assert patch_res.status_code == 200
+        pdata = patch_res.json()
+        assert pdata["full_name"] == "Updated Student"
+        assert pdata["field_of_study"] == "Biomedical Engineering"
+        assert pdata["explanation_level"] == "advanced"
+        assert pdata["preferred_mode"] == "socratic"
+        assert pdata["learning_goal"] == "problem_solving"
+
+        # 2. Verify subsequent GET /auth/me reflects the updated profile
+        me_res = client.get("/api/v1/auth/me", headers=headers)
+        assert me_res.status_code == 200
+        me_data = me_res.json()
+        assert me_data["preferred_mode"] == "socratic"
+        assert me_data["explanation_level"] == "advanced"
+        assert me_data["learning_goal"] == "problem_solving"
+    finally:
+        settings.SUPABASE_JWT_SECRET = original_secret

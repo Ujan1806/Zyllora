@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, Path, status
+from fastapi import APIRouter, Depends, UploadFile, File, BackgroundTasks, Path, status, Response, HTTPException
 
 from app.dependencies.auth import get_current_user
 from app.schemas.auth import AuthenticatedUser
@@ -11,6 +11,7 @@ from app.schemas.document import (
     DocumentDeleteResponse,
 )
 from app.services.document_service import document_service
+from app.services.storage_service import storage_service
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -120,6 +121,37 @@ async def get_document_page(
         page_number=page_number,
     )
     return DocumentPageResponse(**page_data)
+
+
+@router.get(
+    "/{document_id}/file",
+    summary="Download/Stream Authenticated PDF Document",
+    description="Streams raw PDF file bytes directly to verified owner with private caching headers.",
+)
+async def get_document_file(
+    document_id: str = Path(..., description="UUID of the document"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Retrieves raw private PDF bytes, strictly validating user ownership."""
+    doc = document_service.get_document(document_id=document_id, user_id=current_user.id)
+    file_bytes = await storage_service.read_file(doc["storage_path"])
+    if not file_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "error_code": "FILE_NOT_FOUND",
+                "message": "The PDF file could not be found in storage.",
+            },
+        )
+    return Response(
+        content=file_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{doc["title"]}"',
+            "Content-Length": str(len(file_bytes)),
+            "Cache-Control": "private, max-age=3600",
+        },
+    )
 
 
 @router.delete(

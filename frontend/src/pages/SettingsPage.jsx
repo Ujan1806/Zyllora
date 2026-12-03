@@ -13,9 +13,10 @@ import {
 } from 'lucide-react';
 import { Sidebar } from '../components/Sidebar';
 import { useAuth } from '../hooks/useAuth';
+import { apiClient } from '../services/api';
 
 export const SettingsPage = () => {
-  const { user, profile, updateProfile, signOut } = useAuth();
+  const { user, token, profile, updateProfile, signOut } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('profile');
 
@@ -23,6 +24,7 @@ export const SettingsPage = () => {
   const [fullName, setFullName] = useState('');
   const [fieldOfStudy, setFieldOfStudy] = useState('');
   const [explanationLevel, setExplanationLevel] = useState('intermediate');
+  const [preferredMode, setPreferredMode] = useState('detailed');
   const [learningGoal, setLearningGoal] = useState('understanding');
 
   const [saving, setSaving] = useState(false);
@@ -34,6 +36,7 @@ export const SettingsPage = () => {
       setFullName(profile?.full_name || user?.user_metadata?.full_name || '');
       setFieldOfStudy(profile?.field_of_study || '');
       setExplanationLevel(profile?.explanation_level || 'intermediate');
+      setPreferredMode(profile?.preferred_mode || 'detailed');
       setLearningGoal(profile?.learning_goal || 'understanding');
     }
   }, [profile, user]);
@@ -44,14 +47,24 @@ export const SettingsPage = () => {
     setSuccessMessage('');
     setErrorMessage('');
 
+    const payload = {
+      full_name: fullName,
+      field_of_study: fieldOfStudy,
+      explanation_level: explanationLevel,
+      preferred_mode: preferredMode,
+      learning_goal: learningGoal,
+    };
+
     try {
-      await updateProfile({
-        full_name: fullName,
-        field_of_study: fieldOfStudy,
-        explanation_level: explanationLevel,
-        learning_goal: learningGoal,
-      });
-      setSuccessMessage('Settings updated successfully!');
+      await updateProfile(payload);
+      if (token) {
+        try {
+          await apiClient.updatePreferences(payload, token);
+        } catch (backendErr) {
+          console.warn('Backend preferences sync notice:', backendErr);
+        }
+      }
+      setSuccessMessage('Settings and learning preferences updated successfully!');
       setTimeout(() => setSuccessMessage(''), 3500);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to update preferences.');
@@ -197,11 +210,77 @@ export const SettingsPage = () => {
                 <div>
                   <h3 className="text-base font-semibold text-white">AI Tutor Preferences</h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Customize the default difficulty and pedagogical approach for your explanations.
+                    Customize your default explanation style and pedagogical approach across all study workspaces.
                   </p>
                 </div>
 
-                <div className="space-y-4">
+                <div className="space-y-5">
+                  {/* Preferred Tutor Mode */}
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-2">
+                      Default Tutor Interaction Mode
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {[
+                        {
+                          id: 'beginner',
+                          title: 'Beginner',
+                          desc: 'Simple language, intuitive analogies, and plain English definitions.',
+                        },
+                        {
+                          id: 'detailed',
+                          title: 'Detailed',
+                          desc: 'Comprehensive academic rigor, technical derivations, and nuances.',
+                        },
+                        {
+                          id: 'step_by_step',
+                          title: 'Step-by-Step',
+                          desc: 'Numbered sequential logic, bridges, and methodical problem solving.',
+                        },
+                        {
+                          id: 'example_based',
+                          title: 'Example-Based',
+                          desc: 'Practical worked examples, tangible case studies, and applications.',
+                        },
+                        {
+                          id: 'socratic',
+                          title: 'Socratic Inquiry',
+                          desc: 'Thought-provoking guiding questions that guide you to self-discovery.',
+                        },
+                        {
+                          id: 'exam_prep',
+                          title: 'Exam Preparation',
+                          desc: 'High-yield definitions, structured model answers, and practice questions.',
+                        },
+                      ].map((m) => {
+                        const isSelected = preferredMode === m.id;
+                        return (
+                          <div
+                            key={m.id}
+                            onClick={() => setPreferredMode(m.id)}
+                            className={`p-3.5 rounded-xl border text-xs cursor-pointer transition-all flex flex-col justify-between ${
+                              isSelected
+                                ? 'bg-indigo-950/40 border-indigo-500 text-white shadow-sm ring-1 ring-indigo-500/30'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between mb-1">
+                                <span className={`font-semibold ${isSelected ? 'text-indigo-300' : 'text-slate-200'}`}>
+                                  {m.title}
+                                </span>
+                                {isSelected && (
+                                  <span className="w-2 h-2 rounded-full bg-indigo-400" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-400 leading-relaxed">{m.desc}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-2">
                       Explanation Complexity

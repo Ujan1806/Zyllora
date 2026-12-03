@@ -76,9 +76,14 @@ export const OnboardingPage = () => {
   const handleFinish = async () => {
     setSaving(true);
     try {
+      const preferredMode = learningGoal === 'exam_prep' 
+        ? 'exam_prep' 
+        : (explanationLevel === 'beginner' ? 'beginner' : 'detailed');
+
       await updateProfile({
         field_of_study: fieldOfStudy || 'General Studies',
         explanation_level: explanationLevel,
+        preferred_mode: preferredMode,
         learning_goal: learningGoal,
         onboarding_completed: true,
       });

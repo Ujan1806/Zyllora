@@ -52,3 +52,8 @@ pnpm-debug.log*
 
 # Supabase Local
 .supabase/
+
+# Local Storage and SQLite Data
+backend/storage/
+storage/
+*.sqlite3

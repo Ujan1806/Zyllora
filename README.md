@@ -25,28 +25,28 @@ Zyllora is an AI-powered learning platform engineered for university students. S
 zyllora/
 ├── frontend/               # React + Vite web client
 │   ├── src/
-│   │   ├── components/     # Navbar, Sidebar, Footer, DocumentViewerModal, ProtectedRoute
-│   │   ├── pages/          # Landing, Login, Signup, ForgotPassword, Onboarding, Dashboard, Settings, TutorWorkspacePage
+│   │   ├── components/     # Navbar, Sidebar, Footer, DocumentViewerModal, PdfViewer, ProtectedRoute
+│   │   ├── pages/          # Landing, Login, Signup, ForgotPassword, Onboarding, Dashboard, Settings, TutorWorkspacePage, QuizzesPage, QuizSessionPage
 │   │   ├── context/        # AuthContext (Supabase Auth & preview mode)
 │   │   ├── hooks/          # useAuth
-│   │   ├── services/       # Supabase client & FastAPI client (upload, list, status, page, delete, tutor chat)
+│   │   ├── services/       # Supabase client & FastAPI client (upload, list, status, page, delete, tutor chat, file download, sessions, quizzes)
 │   │   └── index.css       # Tailwind directives & sleek theme styling
 │   ├── .env.example        # Client environment variables
 │   └── package.json
 ├── backend/                # FastAPI application
 │   ├── app/
 │   │   ├── dependencies/   # Supabase JWT token verification
-│   │   ├── routers/        # Health check, Auth, Documents, and Tutor endpoints
-│   │   ├── schemas/        # Pydantic v2 data models (tutor, document, health, auth)
-│   │   ├── services/       # ai/, pdf_service, chunking_service, embedding_service, retrieval_service, prompt_service, tutor_service, storage_service, document_db
+│   │   ├── routers/        # Health check, Auth, Documents, Tutor, and Quizzes endpoints
+│   │   ├── schemas/        # Pydantic v2 data models (tutor, document, quiz, health, auth)
+│   │   ├── services/       # ai/, pdf_service, chunking_service, embedding_service, retrieval_service, prompt_service, tutor_service, quiz_service, storage_service, document_db
 │   │   ├── config.py       # Pydantic Settings & configurable limits
 │   │   └── main.py         # App entry point, CORS, error handling
-│   ├── tests/              # Pytest automated test suite (27 tests)
+│   ├── tests/              # Pytest automated test suite (37 unit & integration tests)
 │   ├── .env.example        # Server environment variables
 │   ├── requirements.txt
 │   └── pytest.ini
 ├── database/
-│   └── migrations/         # 001_initial_schema.sql, 002_storage_and_documents.sql, 003_pgvector_and_embeddings.sql
+│   └── migrations/         # 001_initial_schema.sql .. 005_quizzes_and_assessments.sql
 ├── docs/                   # Architecture, Database, Windows Setup guides
 ├── .gitignore
 └── README.md
@@ -108,8 +108,36 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 - [x] Semantic vector retrieval engine with cosine similarity & configurable top-k filtering
 - [x] `pgvector` database migration (003) with HNSW index and `match_document_chunks` RPC
 - [x] Tutor system prompt with prompt injection firewall and zero hallucinated citations
-- [x] 4 adaptive explanation modes: Beginner, Detailed, Step-by-Step, Example-Based
+- [x] Initial explanation modes: Beginner, Detailed, Step-by-Step, Example-Based
 - [x] Structured JSON output validation (`answer`, `key_points`, `example`, `citations`, `grounded`)
 - [x] Persistent study sessions and conversation history (`POST /chat`, `GET /sessions`, `DELETE /sessions`)
 - [x] Frontend 3-panel interactive AI Tutor Workspace with live chat, source citation inspector, and session management
 - [x] 27 automated unit and integration tests passing with 100% success rate
+
+### Week 4 — Complete Study Workspace & Learning Experience
+- [x] Full suite of 6 pedagogical tutor interaction modes:
+  - **Beginner:** Simple analogies, accessible definitions, jargon-free explanations.
+  - **Detailed:** High academic depth, formal definitions, mechanism breakdowns.
+  - **Step-by-Step:** Sequential logical derivations with explicit bridges and milestones.
+  - **Example-Based:** Concrete worked examples, realistic scenarios, and application cases.
+  - **Socratic Inquiry:** Guiding discovery prompts and progressive hints without revealing answers prematurely.
+  - **Exam Preparation:** High-yield definitions, structured model answers, self-test practice questions, and explicit disclaimer.
+- [x] Integrated PDF viewing experience (`PdfViewer.jsx`) with authenticated streaming (`GET /documents/{id}/file`).
+- [x] Dual-mode viewer: Native embedded PDF with page jumping + High-fidelity extracted text mode with zoom controls.
+- [x] Interactive citation navigation: Clicking any `[Page X]` citation automatically jumps the PDF viewer to that exact page and highlights the excerpt.
+- [x] Workspace layout modes: Split View (PDF + Tutor side by side), Chat Only, Document Only, and responsive mobile tab switcher.
+- [x] Rich Markdown & code block formatting with syntax styling and one-click code copying.
+- [x] Chat utility enhancements: Message timestamps, copy answer button with toast feedback, regenerate response, retry failed message.
+- [x] Session lifecycle controls: Inline session title renaming (`PATCH /tutor/sessions/{id}`), session search filter, conversation clearing (`POST /tutor/sessions/{id}/clear`), and session deletion.
+- [x] Document library management: Real-time search by title, sorting (date, title, page count, file size), status badges, and last study activity indicators.
+- [x] Persistent student learning preferences: Explanation difficulty, preferred tutor mode, and learning goals in Settings and backend database (`PATCH /auth/preferences`).
+- [x] Database migration `004_tutor_modes_and_preferences.sql` with check constraints and index optimizations.
+- [x] 30 automated unit and integration tests passing with 100% success rate.
+
+### Week 5 — Quiz Generation and Student Assessment
+- [x] Quiz Creation Interface (`QuizzesPage.jsx`): Select processed PDF, question count (`5`, `10`, `15`), difficulty (`easy`, `medium`, `hard`), MCQ format, and scope (`Entire Document` or `Selected Topic` with extracted topic suggestions).
+- [x] AI Quiz Generation & Quality Control Engine (`quiz_service.py`): Validates 4 unique options, single correct option index, non-empty explanations, verified source page citations & excerpts, and blocks duplicate questions.
+- [x] Server-Side Assessment & Security: Correct answers and explanations are strictly withheld until submission (`GET /quizzes/{id}`), and grading is calculated exclusively on the server (`POST /quizzes/{id}/submit`).
+- [x] Interactive Quiz Taking & Results UI (`QuizSessionPage.jsx`): Progress bar, elapsed timer, question navigator palette, submission confirmation modal, detailed score breakdown, per-question explanations with source page links, retake support, and attempt history reopening (`GET /quizzes/{id}/results`).
+- [x] Database migration `005_quizzes_and_assessments.sql` extending `quizzes`, `quiz_questions`, and `quiz_attempts` with RLS policies.
+- [x] 37 automated unit and integration tests passing with 100% success rate.

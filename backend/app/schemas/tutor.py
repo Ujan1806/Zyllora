@@ -2,8 +2,15 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any, Literal
 from pydantic import BaseModel, Field
 
-# Valid tutor explanation modes for Week 3
-TutorMode = Literal["beginner", "detailed", "step_by_step", "example_based"]
+# Valid tutor explanation modes for Week 4
+TutorMode = Literal[
+    "beginner",
+    "detailed",
+    "step_by_step",
+    "example_based",
+    "socratic",
+    "exam_prep",
+]
 
 
 class Citation(BaseModel):
@@ -19,6 +26,14 @@ class TutorResponse(BaseModel):
     example: Optional[str] = Field(default=None, description="Illustrative worked example or concrete analogy if relevant")
     citations: List[Citation] = Field(default_factory=list, description="Genuine page citations from the uploaded material")
     grounded: bool = Field(default=True, description="Whether the answer is strictly substantiated by the document")
+    practice_questions: Optional[List[str]] = Field(
+        default=None, 
+        description="Illustrative practice questions or self-test prompts (Exam Prep mode)"
+    )
+    guiding_questions: Optional[List[str]] = Field(
+        default=None,
+        description="Guiding hints or discovery questions (Socratic mode)"
+    )
 
 
 class TutorChatRequest(BaseModel):
@@ -30,8 +45,20 @@ class TutorChatRequest(BaseModel):
 
 class CreateSessionRequest(BaseModel):
     document_id: str = Field(..., description="UUID of the document for this study session")
-    title: Optional[str] = Field(default="New Study Session", max_length=100)
+    title: Optional[str] = Field(default="New Study Session", max_length=120)
     mode: TutorMode = Field(default="detailed")
+
+
+class UpdateSessionRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120, description="New title for the session")
+    mode: Optional[TutorMode] = Field(default=None, description="Updated tutor explanation mode")
+
+
+class ClearSessionResponse(BaseModel):
+    success: bool
+    session_id: str
+    cleared_messages_count: int
+    message: str
 
 
 class SessionResponse(BaseModel):

@@ -89,13 +89,19 @@ class GeminiProvider(BaseLLMProvider):
 
         contents.append({"role": "user", "parts": [{"text": user_prompt}]})
 
+        enhanced_system = (
+            f"{system_prompt}\n\n"
+            "CRITICAL: Respond ONLY with valid JSON conforming strictly to this schema:\n"
+            f"{json.dumps(schema.model_json_schema())}"
+        )
+
         payload = {
-            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "system_instruction": {"parts": [{"text": enhanced_system}]},
             "contents": contents,
             "generationConfig": {
                 "temperature": temperature,
                 "response_mime_type": "application/json",
-                "maxOutputTokens": 2048,
+                "maxOutputTokens": 8192,
             },
         }
 

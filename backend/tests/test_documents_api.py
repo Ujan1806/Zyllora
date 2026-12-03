@@ -180,3 +180,43 @@ def test_cross_user_isolation_strictly_enforced():
 
     # Alice cleans up
     client.delete(f"/api/v1/documents/{doc_id}", headers=user_a_headers)
+
+
+def test_get_document_file_authenticated_and_isolated():
+    """
+    WEEK 4 PDF VIEWER TEST:
+    Verifies secure binary PDF streaming:
+    - 401 when unauthenticated
+    - 200 with application/pdf and %PDF- header for verified owner
+    - 404 when another user attempts to download/view the private file
+    """
+    user_alice = "user-alice-pdf-viewer"
+    user_bob = "user-bob-pdf-viewer"
+    headers_alice = get_auth_headers(user_alice)
+    headers_bob = get_auth_headers(user_bob)
+
+    pdf_stream = make_pdf_stream("Confidential lecture notes for quantum physics.")
+    res = client.post(
+        "/api/v1/documents/upload",
+        headers=headers_alice,
+        files={"file": ("quantum_lecture.pdf", pdf_stream, "application/pdf")},
+    )
+    doc_id = res.json()["id"]
+
+    # 1. Unauthenticated request -> 401
+    unauth_res = client.get(f"/api/v1/documents/{doc_id}/file")
+    assert unauth_res.status_code == 401
+
+    # 2. Bob requests Alice's file -> 404 (user isolation)
+    bob_res = client.get(f"/api/v1/documents/{doc_id}/file", headers=headers_bob)
+    assert bob_res.status_code == 404
+
+    # 3. Alice requests her file -> 200 with PDF content
+    alice_res = client.get(f"/api/v1/documents/{doc_id}/file", headers=headers_alice)
+    assert alice_res.status_code == 200
+    assert alice_res.headers["content-type"] == "application/pdf"
+    assert "inline" in alice_res.headers["content-disposition"]
+    assert alice_res.content.startswith(b"%PDF-")
+
+    # Clean up
+    client.delete(f"/api/v1/documents/{doc_id}", headers=headers_alice)

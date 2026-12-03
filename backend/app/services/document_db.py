@@ -96,19 +96,90 @@ class DocumentDB:
                     FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS profiles (
+                    id TEXT PRIMARY KEY,
+                    email TEXT,
+                    full_name TEXT,
+                    field_of_study TEXT,
+                    explanation_level TEXT DEFAULT 'intermediate',
+                    preferred_mode TEXT DEFAULT 'detailed',
+                    learning_goal TEXT DEFAULT 'understanding',
+                    onboarding_completed INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_doc_user ON documents(user_id);
                 CREATE INDEX IF NOT EXISTS idx_chunk_doc ON document_chunks(document_id, chunk_index);
                 CREATE INDEX IF NOT EXISTS idx_pages_doc ON document_pages(document_id, page_number);
                 CREATE INDEX IF NOT EXISTS idx_chat_sess_user ON chat_sessions(user_id);
                 CREATE INDEX IF NOT EXISTS idx_chat_sess_doc ON chat_sessions(document_id);
                 CREATE INDEX IF NOT EXISTS idx_chat_msg_sess ON chat_messages(session_id);
+
+                CREATE TABLE IF NOT EXISTS quizzes (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    document_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    difficulty TEXT NOT NULL CHECK(difficulty IN ('easy', 'medium', 'hard')) DEFAULT 'medium',
+                    question_type TEXT NOT NULL CHECK(question_type IN ('mcq')) DEFAULT 'mcq',
+                    scope TEXT NOT NULL CHECK(scope IN ('entire_document', 'topic')) DEFAULT 'entire_document',
+                    topic TEXT,
+                    num_questions INTEGER NOT NULL DEFAULT 5,
+                    status TEXT NOT NULL DEFAULT 'generated',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS quiz_questions (
+                    id TEXT PRIMARY KEY,
+                    quiz_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    question_index INTEGER NOT NULL DEFAULT 0,
+                    question_text TEXT NOT NULL,
+                    options TEXT NOT NULL,
+                    correct_option_index INTEGER NOT NULL CHECK(correct_option_index BETWEEN 0 AND 3),
+                    explanation TEXT NOT NULL,
+                    difficulty TEXT NOT NULL DEFAULT 'medium',
+                    source_page INTEGER,
+                    source_chunk_id TEXT,
+                    source_excerpt TEXT,
+                    is_verified INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS quiz_attempts (
+                    id TEXT PRIMARY KEY,
+                    quiz_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    answers TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    max_score INTEGER NOT NULL,
+                    percentage REAL NOT NULL DEFAULT 0.0,
+                    correct_count INTEGER NOT NULL DEFAULT 0,
+                    incorrect_count INTEGER NOT NULL DEFAULT 0,
+                    time_spent_seconds INTEGER DEFAULT 0,
+                    completed_at TEXT NOT NULL,
+                    FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_quizzes_user ON quizzes(user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_quiz_questions_quiz ON quiz_questions(quiz_id, question_index ASC);
+                CREATE INDEX IF NOT EXISTS idx_quiz_attempts_quiz ON quiz_attempts(quiz_id, completed_at DESC);
             """)
 
-            # Add embedding column if upgrading existing database
+            # Upgrade columns if upgrading existing database
             try:
                 conn.execute("ALTER TABLE document_chunks ADD COLUMN embedding TEXT;")
             except sqlite3.OperationalError:
                 pass  # column already exists
+
+            try:
+                conn.execute("ALTER TABLE profiles ADD COLUMN preferred_mode TEXT DEFAULT 'detailed';")
+            except sqlite3.OperationalError:
+                pass
 
     # --------------------------------------------------------------------------
     # Document Operations
@@ -441,17 +512,158 @@ class DocumentDB:
                 results.append(d)
             return results
 
-    def update_session_title(self, session_id: str, user_id: str, title: str):
+    def update_session(
+        self,
+        session_id: str,
+        user_id: str,
+        title: Optional[str] = None,
+        mode: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Updates title and/or pedagogical mode for a session owned by user_id."""
+        existing = self.get_session(session_id, user_id)
+        if not existing:
+            return None
+
         now = datetime.utcnow().isoformat()
+        updates = []
+        params = []
+        if title is not None:
+            updates.append("title = ?")
+            params.append(title.strip())
+        if mode is not None:
+            updates.append("mode = ?")
+            params.append(mode)
+
+        if not updates:
+            return existing
+
+        updates.append("updated_at = ?")
+        params.append(now)
+        params.extend([session_id, user_id])
+
         with self._get_connection() as conn:
             conn.execute(
-                """
-                UPDATE chat_sessions
-                SET title = ?, updated_at = ?
-                WHERE id = ? AND user_id = ?
-                """,
-                (title, now, session_id, user_id),
+                f"UPDATE chat_sessions SET {', '.join(updates)} WHERE id = ? AND user_id = ?",
+                params,
             )
+        return self.get_session(session_id, user_id)
+
+    def update_session_title(self, session_id: str, user_id: str, title: str):
+        return self.update_session(session_id, user_id, title=title)
+
+    def clear_session_messages(self, session_id: str, user_id: str) -> int:
+        """Deletes all messages in a session while preserving the session container."""
+        existing = self.get_session(session_id, user_id)
+        if not existing:
+            return 0
+
+        now = datetime.utcnow().isoformat()
+        with self._get_connection() as conn:
+            cursor = conn.execute("DELETE FROM chat_messages WHERE session_id = ?", (session_id,))
+            cleared_count = cursor.rowcount
+            conn.execute("UPDATE chat_sessions SET updated_at = ? WHERE id = ?", (now, session_id))
+            return cleared_count
+
+    def get_or_create_profile(
+        self,
+        user_id: str,
+        email: Optional[str] = None,
+        full_name: Optional[str] = None,
+        field_of_study: Optional[str] = None,
+        explanation_level: Optional[str] = None,
+        preferred_mode: Optional[str] = None,
+        learning_goal: Optional[str] = None,
+        onboarding_completed: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Gets or creates persistent student learning preferences profile."""
+        with self._get_connection() as conn:
+            row = conn.execute("SELECT * FROM profiles WHERE id = ?", (user_id,)).fetchone()
+            if row:
+                d = dict(row)
+                d["onboarding_completed"] = bool(d["onboarding_completed"])
+                # Sync incoming non-null claims from auth metadata if present
+                sync_updates = {}
+                if full_name and d.get("full_name") != full_name:
+                    sync_updates["full_name"] = full_name
+                if field_of_study and d.get("field_of_study") != field_of_study:
+                    sync_updates["field_of_study"] = field_of_study
+                if explanation_level and d.get("explanation_level") != explanation_level:
+                    sync_updates["explanation_level"] = explanation_level
+                if preferred_mode and d.get("preferred_mode") != preferred_mode:
+                    sync_updates["preferred_mode"] = preferred_mode
+                if learning_goal and d.get("learning_goal") != learning_goal:
+                    sync_updates["learning_goal"] = learning_goal
+                if onboarding_completed is not None and d.get("onboarding_completed") != onboarding_completed:
+                    sync_updates["onboarding_completed"] = 1 if onboarding_completed else 0
+
+                if sync_updates:
+                    set_clauses = [f"{k} = ?" for k in sync_updates.keys()]
+                    vals = list(sync_updates.values())
+                    vals.append(user_id)
+                    conn.execute(f"UPDATE profiles SET {', '.join(set_clauses)} WHERE id = ?", vals)
+                    d.update(sync_updates)
+                    d["onboarding_completed"] = bool(d["onboarding_completed"])
+
+                return d
+
+            now = datetime.utcnow().isoformat()
+            exp_lvl = explanation_level or "intermediate"
+            pref_mode = preferred_mode or "detailed"
+            goal = learning_goal or "understanding"
+            ob = 1 if onboarding_completed else 0
+            fos = field_of_study or ""
+
+            conn.execute(
+                """
+                INSERT INTO profiles (id, email, full_name, field_of_study, explanation_level, preferred_mode, learning_goal, onboarding_completed, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, email, full_name, fos, exp_lvl, pref_mode, goal, ob, now, now),
+            )
+            return {
+                "id": user_id,
+                "email": email,
+                "full_name": full_name,
+                "field_of_study": fos,
+                "explanation_level": exp_lvl,
+                "preferred_mode": pref_mode,
+                "learning_goal": goal,
+                "onboarding_completed": bool(ob),
+                "created_at": now,
+                "updated_at": now,
+            }
+
+    def update_profile(self, user_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Updates profile preferences in persistent database."""
+        self.get_or_create_profile(user_id)
+        allowed = [
+            "full_name",
+            "field_of_study",
+            "explanation_level",
+            "preferred_mode",
+            "learning_goal",
+            "onboarding_completed",
+        ]
+        filtered = {k: v for k, v in updates.items() if k in allowed and v is not None}
+        if "onboarding_completed" in filtered:
+            filtered["onboarding_completed"] = 1 if filtered["onboarding_completed"] else 0
+
+        if not filtered:
+            return self.get_or_create_profile(user_id)
+
+        now = datetime.utcnow().isoformat()
+        filtered["updated_at"] = now
+
+        set_clauses = [f"{col} = ?" for col in filtered.keys()]
+        values = list(filtered.values())
+        values.append(user_id)
+
+        with self._get_connection() as conn:
+            conn.execute(
+                f"UPDATE profiles SET {', '.join(set_clauses)} WHERE id = ?",
+                values,
+            )
+        return self.get_or_create_profile(user_id)
 
     def delete_session(self, session_id: str, user_id: str) -> bool:
         with self._get_connection() as conn:
@@ -529,6 +741,256 @@ class DocumentDB:
                 d["created_at"] = datetime.fromisoformat(d["created_at"])
                 results.append(d)
             return results
+
+    # --------------------------------------------------------------------------
+    # Quiz & Assessment Operations (Week 5)
+    # --------------------------------------------------------------------------
+    def list_document_chunks(self, document_id: str, user_id: str) -> List[Dict[str, Any]]:
+        """Retrieves all chunks for a document ordered by chunk_index, enforcing ownership."""
+        doc = self.get_document(document_id, user_id)
+        if not doc:
+            return []
+
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, document_id, page_start, page_end, chunk_index, content, created_at
+                FROM document_chunks
+                WHERE document_id = ? AND user_id = ?
+                ORDER BY chunk_index ASC
+                """,
+                (document_id, user_id),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def create_quiz_with_questions(
+        self,
+        quiz_id: str,
+        user_id: str,
+        document_id: str,
+        title: str,
+        difficulty: str,
+        question_type: str,
+        scope: str,
+        topic: Optional[str],
+        questions: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Atomically creates a quiz and its validated MCQ questions."""
+        now = datetime.utcnow().isoformat()
+        num_questions = len(questions)
+
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO quizzes (
+                    id, user_id, document_id, title, difficulty, question_type,
+                    scope, topic, num_questions, status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'generated', ?, ?)
+                """,
+                (
+                    quiz_id,
+                    user_id,
+                    document_id,
+                    title,
+                    difficulty,
+                    question_type,
+                    scope,
+                    topic,
+                    num_questions,
+                    now,
+                    now,
+                ),
+            )
+
+            for idx, q in enumerate(questions):
+                q_id = q.get("id") or str(uuid.uuid4())
+                conn.execute(
+                    """
+                    INSERT INTO quiz_questions (
+                        id, quiz_id, user_id, question_index, question_text,
+                        options, correct_option_index, explanation, difficulty,
+                        source_page, source_chunk_id, source_excerpt, is_verified, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        q_id,
+                        quiz_id,
+                        user_id,
+                        idx,
+                        q["question_text"],
+                        json.dumps(q["options"]),
+                        int(q["correct_option_index"]),
+                        q["explanation"],
+                        q.get("difficulty", difficulty),
+                        q.get("source_page"),
+                        q.get("source_chunk_id"),
+                        q.get("source_excerpt", ""),
+                        1 if q.get("is_verified", True) else 0,
+                        now,
+                    ),
+                )
+
+        return self.get_quiz(quiz_id, user_id)
+
+    def get_quiz(self, quiz_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        """Retrieves quiz metadata + document title + ordered questions for verified owner."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT q.*, d.title as document_title
+                FROM quizzes q
+                JOIN documents d ON q.document_id = d.id
+                WHERE q.id = ? AND q.user_id = ?
+                """,
+                (quiz_id, user_id),
+            ).fetchone()
+            if not row:
+                return None
+
+            quiz_dict = dict(row)
+            quiz_dict["created_at"] = datetime.fromisoformat(quiz_dict["created_at"])
+            quiz_dict["updated_at"] = datetime.fromisoformat(quiz_dict["updated_at"])
+
+            q_rows = conn.execute(
+                """
+                SELECT *
+                FROM quiz_questions
+                WHERE quiz_id = ? AND user_id = ?
+                ORDER BY question_index ASC
+                """,
+                (quiz_id, user_id),
+            ).fetchall()
+
+            questions = []
+            for qr in q_rows:
+                qd = dict(qr)
+                qd["options"] = json.loads(qd["options"])
+                qd["is_verified"] = bool(qd["is_verified"])
+                qd["created_at"] = datetime.fromisoformat(qd["created_at"])
+                questions.append(qd)
+
+            quiz_dict["questions"] = questions
+            return quiz_dict
+
+    def list_quizzes(
+        self,
+        user_id: str,
+        document_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Lists quizzes owned by user along with latest attempt metrics."""
+        with self._get_connection() as conn:
+            base_query = """
+                SELECT q.*, d.title as document_title,
+                    (SELECT COUNT(*) FROM quiz_attempts a WHERE a.quiz_id = q.id) as attempt_count,
+                    (SELECT a.id FROM quiz_attempts a WHERE a.quiz_id = q.id ORDER BY a.completed_at DESC LIMIT 1) as latest_attempt_id,
+                    (SELECT a.score FROM quiz_attempts a WHERE a.quiz_id = q.id ORDER BY a.completed_at DESC LIMIT 1) as latest_score,
+                    (SELECT a.max_score FROM quiz_attempts a WHERE a.quiz_id = q.id ORDER BY a.completed_at DESC LIMIT 1) as latest_max_score,
+                    (SELECT a.percentage FROM quiz_attempts a WHERE a.quiz_id = q.id ORDER BY a.completed_at DESC LIMIT 1) as latest_percentage,
+                    (SELECT a.completed_at FROM quiz_attempts a WHERE a.quiz_id = q.id ORDER BY a.completed_at DESC LIMIT 1) as last_attempted_at
+                FROM quizzes q
+                JOIN documents d ON q.document_id = d.id
+                WHERE q.user_id = ?
+            """
+            params: List[Any] = [user_id]
+            if document_id:
+                base_query += " AND q.document_id = ?"
+                params.append(document_id)
+
+            base_query += " ORDER BY q.created_at DESC"
+            rows = conn.execute(base_query, params).fetchall()
+
+            results = []
+            for r in rows:
+                d = dict(r)
+                d["created_at"] = datetime.fromisoformat(d["created_at"])
+                d["updated_at"] = datetime.fromisoformat(d["updated_at"])
+                if d.get("last_attempted_at"):
+                    d["last_attempted_at"] = datetime.fromisoformat(d["last_attempted_at"])
+                results.append(d)
+            return results
+
+    def delete_quiz(self, quiz_id: str, user_id: str) -> bool:
+        with self._get_connection() as conn:
+            cursor = conn.execute(
+                "DELETE FROM quizzes WHERE id = ? AND user_id = ?",
+                (quiz_id, user_id),
+            )
+            return cursor.rowcount > 0
+
+    def save_quiz_attempt(
+        self,
+        attempt_id: str,
+        quiz_id: str,
+        user_id: str,
+        answers: Dict[str, Optional[int]],
+        score: int,
+        max_score: int,
+        percentage: float,
+        correct_count: int,
+        incorrect_count: int,
+        time_spent_seconds: int = 0,
+    ) -> Dict[str, Any]:
+        now = datetime.utcnow().isoformat()
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO quiz_attempts (
+                    id, quiz_id, user_id, answers, score, max_score, percentage,
+                    correct_count, incorrect_count, time_spent_seconds, completed_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    attempt_id,
+                    quiz_id,
+                    user_id,
+                    json.dumps(answers),
+                    score,
+                    max_score,
+                    percentage,
+                    correct_count,
+                    incorrect_count,
+                    time_spent_seconds,
+                    now,
+                ),
+            )
+
+        return {
+            "id": attempt_id,
+            "quiz_id": quiz_id,
+            "user_id": user_id,
+            "answers": answers,
+            "score": score,
+            "max_score": max_score,
+            "percentage": percentage,
+            "correct_count": correct_count,
+            "incorrect_count": incorrect_count,
+            "time_spent_seconds": time_spent_seconds,
+            "completed_at": datetime.fromisoformat(now),
+        }
+
+    def list_quiz_attempts(self, quiz_id: str, user_id: str) -> List[Dict[str, Any]]:
+        """Returns all submitted attempts for a quiz owned by user_id, newest first."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM quiz_attempts
+                WHERE quiz_id = ? AND user_id = ?
+                ORDER BY completed_at DESC
+                """,
+                (quiz_id, user_id),
+            ).fetchall()
+
+            attempts = []
+            for r in rows:
+                d = dict(r)
+                d["answers"] = json.loads(d["answers"])
+                d["completed_at"] = datetime.fromisoformat(d["completed_at"])
+                attempts.append(d)
+            return attempts
 
 
 document_db = DocumentDB()

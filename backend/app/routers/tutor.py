@@ -5,6 +5,8 @@ from app.dependencies.auth import get_current_user
 from app.schemas.auth import AuthenticatedUser
 from app.schemas.tutor import (
     CreateSessionRequest,
+    UpdateSessionRequest,
+    ClearSessionResponse,
     SessionResponse,
     SessionDetailResponse,
     TutorChatRequest,
@@ -53,6 +55,33 @@ async def get_session(
     current_user: AuthenticatedUser = Depends(get_current_user),
 ) -> SessionDetailResponse:
     return tutor_service.get_session_detail(session_id=session_id, user_id=current_user.id)
+
+
+@router.patch(
+    "/sessions/{session_id}",
+    response_model=SessionResponse,
+    summary="Update Study Session",
+    description="Updates the title or pedagogical mode of a study session.",
+)
+async def update_session(
+    request: UpdateSessionRequest,
+    session_id: str = Path(..., description="UUID of the study session"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> SessionResponse:
+    return tutor_service.update_session(session_id=session_id, user_id=current_user.id, request=request)
+
+
+@router.post(
+    "/sessions/{session_id}/clear",
+    response_model=ClearSessionResponse,
+    summary="Clear Session Messages",
+    description="Clears all conversation messages in the study session while keeping the session intact.",
+)
+async def clear_session(
+    session_id: str = Path(..., description="UUID of the study session"),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+) -> ClearSessionResponse:
+    return tutor_service.clear_session(session_id=session_id, user_id=current_user.id)
 
 
 @router.delete(

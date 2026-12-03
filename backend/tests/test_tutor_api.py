@@ -57,6 +57,8 @@ def test_tutor_endpoints_require_auth():
     """All tutor endpoints must return 401 when unauthenticated."""
     assert client.get("/api/v1/tutor/sessions").status_code == 401
     assert client.post("/api/v1/tutor/sessions", json={"document_id": "none"}).status_code == 401
+    assert client.patch("/api/v1/tutor/sessions/none", json={"title": "new"}).status_code == 401
+    assert client.post("/api/v1/tutor/sessions/none/clear").status_code == 401
     assert client.post("/api/v1/tutor/chat", json={"document_id": "none", "session_id": "none", "message": "hi"}).status_code == 401
 
 
@@ -128,11 +130,19 @@ def test_tutor_session_and_chat_lifecycle():
     assert get_del.status_code == 404
 
 
-def test_tutor_explanation_modes():
-    """Tests all 4 required teaching modes: beginner, detailed, step_by_step, example_based."""
+def test_tutor_all_six_explanation_modes():
+    """
+    Tests all 6 required teaching modes:
+    - beginner
+    - detailed
+    - step_by_step
+    - example_based
+    - socratic (guiding inquiry)
+    - exam_prep (structured model answers + practice questions + disclaimer)
+    """
     user_id = "user-modes-test"
     headers = get_auth_headers(user_id)
-    doc_id = upload_test_document(user_id, "modes_doc", "Organic chemistry reaction mechanisms.")
+    doc_id = upload_test_document(user_id, "modes_doc", "Organic chemistry reaction mechanisms and resonance.")
 
     sess_res = client.post(
         "/api/v1/tutor/sessions",
@@ -141,16 +151,80 @@ def test_tutor_explanation_modes():
     )
     session_id = sess_res.json()["id"]
 
-    for mode in ["beginner", "detailed", "step_by_step", "example_based"]:
+    modes = ["beginner", "detailed", "step_by_step", "example_based", "socratic", "exam_prep"]
+
+    for mode in modes:
         payload = {
             "document_id": doc_id,
             "session_id": session_id,
-            "message": f"Explain this concept in {mode} mode.",
+            "message": f"Explain reaction mechanisms and resonance in organic chemistry in {mode} mode.",
             "mode": mode,
         }
         res = client.post("/api/v1/tutor/chat", headers=headers, json=payload)
-        assert res.status_code == 200
-        assert "answer" in res.json()
+        assert res.status_code == 200, f"Mode {mode} failed with {res.text}"
+        data = res.json()
+        assert "answer" in data
+        assert data["grounded"] is True
+
+        if mode == "socratic":
+            assert data["guiding_questions"] is not None
+            assert len(data["guiding_questions"]) > 0
+        elif mode == "exam_prep":
+            assert data["practice_questions"] is not None
+            assert len(data["practice_questions"]) > 0
+            assert "practice questions are illustrative" in data["answer"].lower()
+
+
+def test_tutor_session_rename_and_clear_history():
+    """Tests session title renaming, mode updating, and message history clearing."""
+    user_id = "user-session-management"
+    headers = get_auth_headers(user_id)
+    doc_id = upload_test_document(user_id, "calculus", "Fundamental theorem of calculus integration.")
+
+    # 1. Create session
+    sess_res = client.post(
+        "/api/v1/tutor/sessions",
+        headers=headers,
+        json={"document_id": doc_id, "title": "Old Session Name", "mode": "detailed"},
+    )
+    assert sess_res.status_code == 201
+    session_id = sess_res.json()["id"]
+
+    # 2. Add a message to session
+    client.post(
+        "/api/v1/tutor/chat",
+        headers=headers,
+        json={"document_id": doc_id, "session_id": session_id, "message": "Explain derivatives", "mode": "detailed"},
+    )
+
+    detail_before = client.get(f"/api/v1/tutor/sessions/{session_id}", headers=headers).json()
+    assert len(detail_before["messages"]) >= 2
+
+    # 3. Rename session and update mode
+    rename_res = client.patch(
+        f"/api/v1/tutor/sessions/{session_id}",
+        headers=headers,
+        json={"title": "Mastering Calculus Integration", "mode": "socratic"},
+    )
+    assert rename_res.status_code == 200
+    updated = rename_res.json()
+    assert updated["title"] == "Mastering Calculus Integration"
+    assert updated["mode"] == "socratic"
+
+    # 4. Clear conversation history
+    clear_res = client.post(
+        f"/api/v1/tutor/sessions/{session_id}/clear",
+        headers=headers,
+    )
+    assert clear_res.status_code == 200
+    clear_data = clear_res.json()
+    assert clear_data["success"] is True
+    assert clear_data["cleared_messages_count"] >= 2
+
+    # Verify messages are now empty while session still exists
+    detail_after = client.get(f"/api/v1/tutor/sessions/{session_id}", headers=headers).json()
+    assert detail_after["session"]["id"] == session_id
+    assert len(detail_after["messages"]) == 0
 
 
 def test_cross_user_tutor_isolation():
@@ -160,6 +234,8 @@ def test_cross_user_tutor_isolation():
     - View User A's study sessions
     - Chat inside User A's study session
     - Read User A's conversation history
+    - Rename User A's study session
+    - Clear User A's study session
     - Delete User A's study session
     """
     user_alice = "user-alice-tutor"
@@ -185,6 +261,19 @@ def test_cross_user_tutor_isolation():
         json={"document_id": doc_id, "session_id": session_id, "message": "Hi Alice"},
     )
     assert bob_chat.status_code == 404
+
+    # Bob tries to rename Alice's session -> 404
+    assert client.patch(
+        f"/api/v1/tutor/sessions/{session_id}",
+        headers=headers_bob,
+        json={"title": "Hacked Title"},
+    ).status_code == 404
+
+    # Bob tries to clear Alice's session -> 404
+    assert client.post(
+        f"/api/v1/tutor/sessions/{session_id}/clear",
+        headers=headers_bob,
+    ).status_code == 404
 
     # Bob tries to delete Alice's session -> 404
     assert client.delete(f"/api/v1/tutor/sessions/{session_id}", headers=headers_bob).status_code == 404

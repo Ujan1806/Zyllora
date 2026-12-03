@@ -25,7 +25,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
   const navItems = [
     { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
     { label: 'Study Sessions', path: '/dashboard#sessions', icon: BookOpen },
-    { label: 'Quizzes & Practice', path: '/dashboard#quizzes', icon: HelpCircle, badge: 'Week 5' },
+    { label: 'Quizzes & Practice', path: '/quizzes', icon: HelpCircle },
     { label: 'Settings', path: '/settings', icon: Settings },
   ];
 
