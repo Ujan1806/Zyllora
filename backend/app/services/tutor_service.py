@@ -18,6 +18,7 @@ from app.services.ai.factory import get_llm_provider
 from app.services.retrieval_service import retrieval_service
 from app.services.prompt_service import prompt_service
 from app.services.document_db import document_db
+from app.services.usage_service import usage_service
 from app.utils.logger import logger
 
 
@@ -180,6 +181,19 @@ class TutorService:
                 },
             )
 
+        doc = document_db.get_document(request.document_id, user_id)
+        if not doc or doc.get("status") != "ready":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "error_code": "DOCUMENT_NOT_READY",
+                    "message": "Please wait until document processing completes before starting the AI tutor.",
+                },
+            )
+
+        # Enforce monthly message quota & per-minute rate limit
+        usage_service.enforce_message_quota(user_id)
+
         # 2. Semantic retrieval
         retrieved_chunks = await retrieval_service.retrieve_relevant_chunks(
             document_id=request.document_id,
@@ -216,12 +230,12 @@ class TutorService:
                 conversation_history=formatted_history,
             )
         except Exception as e:
-            logger.error(f"AI generation failed: {e}", exc_info=True)
+            logger.error(f"AI generation failed: {type(e).__name__}: {e}", exc_info=True)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail={
                     "error_code": "AI_PROVIDER_ERROR",
-                    "message": f"AI Tutor is temporarily unable to generate a response: {str(e)}",
+                    "message": "AI Tutor is temporarily unable to generate a response. Please try again shortly.",
                 },
             )
 
@@ -236,7 +250,7 @@ class TutorService:
             metadata={"mode": request.mode},
         )
 
-        # 7. Save assistant message in database with citations metadata
+        # 7. Save assistant message in database with complete metadata
         assistant_msg_id = str(uuid.uuid4())
         document_db.save_message(
             message_id=assistant_msg_id,
@@ -249,6 +263,8 @@ class TutorService:
                 "example": tutor_response.example,
                 "citations": [c.model_dump() for c in tutor_response.citations],
                 "grounded": tutor_response.grounded,
+                "practice_questions": tutor_response.practice_questions,
+                "guiding_questions": tutor_response.guiding_questions,
                 "mode": request.mode,
             },
         )
@@ -259,6 +275,15 @@ class TutorService:
             if len(request.message) > 35:
                 short_title += "..."
             document_db.update_session_title(request.session_id, user_id, short_title)
+
+        # 8. Record message & token consumption telemetry
+        usage_service.record_chat_message(
+            user_id=user_id,
+            document_id=request.document_id,
+            mode=request.mode,
+            prompt_text=system_prompt + "\n" + user_prompt,
+            response_text=tutor_response.answer,
+        )
 
         return tutor_response
 

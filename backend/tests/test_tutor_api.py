@@ -1,10 +1,12 @@
 import io
+import uuid
 import jwt
 import pytest
 import pymupdf
 from fastapi.testclient import TestClient
 from app.main import app
 from app.config import settings
+from app.services.usage_service import rate_limiter
 
 client = TestClient(app)
 TEST_SECRET = "test-secret-key-32-bytes-long-123456"
@@ -44,11 +46,13 @@ def upload_test_document(user_id: str, title: str, text: str) -> str:
 
 @pytest.fixture(autouse=True)
 def setup_test_settings():
+    rate_limiter.reset()
     original_secret = settings.SUPABASE_JWT_SECRET
     original_provider = settings.AI_PROVIDER
     settings.SUPABASE_JWT_SECRET = TEST_SECRET
     settings.AI_PROVIDER = "mock"
     yield
+    rate_limiter.reset()
     settings.SUPABASE_JWT_SECRET = original_secret
     settings.AI_PROVIDER = original_provider
 
@@ -72,7 +76,7 @@ def test_tutor_session_and_chat_lifecycle():
     5. Verify conversation history persistence
     6. Delete study session
     """
-    user_id = "user-tutor-lifecycle"
+    user_id = f"user-tutor-lifecycle-{uuid.uuid4().hex[:8]}"
     headers = get_auth_headers(user_id)
 
     doc_text = "Thermodynamics: The First Law of Thermodynamics is the law of conservation of energy."
@@ -140,7 +144,7 @@ def test_tutor_all_six_explanation_modes():
     - socratic (guiding inquiry)
     - exam_prep (structured model answers + practice questions + disclaimer)
     """
-    user_id = "user-modes-test"
+    user_id = f"user-modes-test-{uuid.uuid4().hex[:8]}"
     headers = get_auth_headers(user_id)
     doc_id = upload_test_document(user_id, "modes_doc", "Organic chemistry reaction mechanisms and resonance.")
 
@@ -177,7 +181,7 @@ def test_tutor_all_six_explanation_modes():
 
 def test_tutor_session_rename_and_clear_history():
     """Tests session title renaming, mode updating, and message history clearing."""
-    user_id = "user-session-management"
+    user_id = f"user-session-mgmt-{uuid.uuid4().hex[:8]}"
     headers = get_auth_headers(user_id)
     doc_id = upload_test_document(user_id, "calculus", "Fundamental theorem of calculus integration.")
 
@@ -238,8 +242,8 @@ def test_cross_user_tutor_isolation():
     - Clear User A's study session
     - Delete User A's study session
     """
-    user_alice = "user-alice-tutor"
-    user_bob = "user-bob-tutor"
+    user_alice = f"user-alice-tutor-{uuid.uuid4().hex[:8]}"
+    user_bob = f"user-bob-tutor-{uuid.uuid4().hex[:8]}"
     headers_alice = get_auth_headers(user_alice)
     headers_bob = get_auth_headers(user_bob)
 

@@ -20,15 +20,19 @@ export const Footer = () => {
             </p>
           </div>
 
-          {/* Links */}
-          <div className="flex items-center space-x-6 text-sm text-slate-400">
-            <a href="#privacy" className="hover:text-slate-200 transition-colors">
+          {/* Legal & Trust Links */}
+          <div className="flex flex-wrap items-center justify-center gap-4 text-sm text-slate-400">
+            <Link to="/legal/privacy" className="hover:text-slate-200 transition-colors">
               Privacy Policy
-            </a>
+            </Link>
             <span className="text-slate-800">•</span>
-            <a href="#terms" className="hover:text-slate-200 transition-colors">
+            <Link to="/legal/terms" className="hover:text-slate-200 transition-colors">
               Terms of Service
-            </a>
+            </Link>
+            <span className="text-slate-800">•</span>
+            <Link to="/legal/ai-disclaimer" className="hover:text-slate-200 transition-colors">
+              AI Disclaimer
+            </Link>
             <span className="text-slate-800">•</span>
             <a href="mailto:support@zyllora.ai" className="hover:text-slate-200 transition-colors">
               Contact
@@ -37,7 +41,7 @@ export const Footer = () => {
 
           {/* Copyright */}
           <p className="text-xs text-slate-600 text-center md:text-right">
-            &copy; {new Date().getFullYear()} Zyllora Inc. All rights reserved. Built for university learners.
+            &copy; {new Date().getFullYear()} Zyllora. Public Beta — Built for university learners.
           </p>
         </div>
       </div>

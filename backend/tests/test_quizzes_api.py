@@ -1,4 +1,5 @@
 import io
+import uuid
 import jwt
 import pytest
 import pymupdf
@@ -10,6 +11,7 @@ from app.config import settings
 from app.schemas.quiz import GeneratedMCQ, GeneratedQuizPayload
 from app.services.quiz_service import quiz_service
 from app.services.document_db import document_db
+from app.services.usage_service import rate_limiter
 
 client = TestClient(app)
 TEST_SECRET = "test-secret-key-32-bytes-long-123456"
@@ -49,13 +51,21 @@ def upload_test_document(user_id: str, title: str, pages_text: list[str]) -> str
 
 @pytest.fixture(autouse=True)
 def setup_test_settings():
+    rate_limiter.reset()
     original_secret = settings.SUPABASE_JWT_SECRET
     original_provider = settings.AI_PROVIDER
+    original_docs = settings.FREE_MAX_DOCUMENTS
+    original_quizzes = settings.FREE_MAX_MONTHLY_QUIZZES
     settings.SUPABASE_JWT_SECRET = TEST_SECRET
     settings.AI_PROVIDER = "mock"
+    settings.FREE_MAX_DOCUMENTS = 50
+    settings.FREE_MAX_MONTHLY_QUIZZES = 50
     yield
+    rate_limiter.reset()
     settings.SUPABASE_JWT_SECRET = original_secret
     settings.AI_PROVIDER = original_provider
+    settings.FREE_MAX_DOCUMENTS = original_docs
+    settings.FREE_MAX_MONTHLY_QUIZZES = original_quizzes
 
 
 def test_quiz_endpoints_require_auth():

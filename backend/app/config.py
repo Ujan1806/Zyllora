@@ -63,6 +63,15 @@ class Settings(BaseSettings):
     RAG_MAX_CONTEXT_MESSAGES: int = 6
     RAG_MAX_USER_MESSAGE_LENGTH: int = 2500
 
+    # Usage Quotas & Beta Cost Control (Free Plan)
+    FREE_MAX_DOCUMENTS: int = 5
+    FREE_MAX_MONTHLY_MESSAGES: int = 50
+    FREE_MAX_MONTHLY_QUIZZES: int = 10
+    RATE_LIMIT_REQUESTS_PER_MINUTE: int = 60
+
+    # Security Controls
+    ENABLE_DEMO_PREVIEW_AUTH: bool = True
+
     # Logging
     LOG_LEVEL: str = "INFO"
 

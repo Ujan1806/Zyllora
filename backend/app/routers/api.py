@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.routers import health, auth, documents, tutor, quizzes
+from app.routers import health, auth, documents, tutor, quizzes, usage, feedback
 
 api_router = APIRouter()
 
@@ -17,3 +17,9 @@ api_router.include_router(tutor.router)
 
 # Quizzes & Student Assessment routes (/api/v1/quizzes)
 api_router.include_router(quizzes.router)
+
+# Usage & Cost Control routes (/api/v1/usage)
+api_router.include_router(usage.router)
+
+# Beta Feedback & Analytics routes (/api/v1/feedback)
+api_router.include_router(feedback.router)

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -9,13 +9,25 @@ import {
   Sparkles,
   BarChart3,
   User,
-  X
+  X,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { apiClient } from '../services/api';
+import { BetaFeedbackModal } from './BetaFeedbackModal';
 
 export const Sidebar = ({ isOpen, onClose }) => {
-  const { user, profile, signOut } = useAuth();
+  const { user, token, profile, signOut } = useAuth();
   const navigate = useNavigate();
+  const [usage, setUsage] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    apiClient.getMyUsage(token).then((data) => {
+      if (data) setUsage(data);
+    });
+  }, [token]);
 
   const handleLogout = async () => {
     await signOut();
@@ -29,9 +41,17 @@ export const Sidebar = ({ isOpen, onClose }) => {
     { label: 'Settings', path: '/settings', icon: Settings },
   ];
 
+  const docUsed = usage?.documents?.used ?? 0;
+  const docLimit = usage?.documents?.limit ?? 5;
+  const msgUsed = usage?.messages?.used ?? 0;
+  const msgLimit = usage?.messages?.limit ?? 50;
+  const quizUsed = usage?.quizzes?.used ?? 0;
+  const quizLimit = usage?.quizzes?.limit ?? 10;
+
+  const pct = (u, l) => Math.min(100, Math.round(((u || 0) / Math.max(1, l || 1)) * 100));
+
   return (
     <>
-      {/* Mobile Backdrop */}
       {isOpen && (
         <div
           className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
@@ -39,7 +59,6 @@ export const Sidebar = ({ isOpen, onClose }) => {
         />
       )}
 
-      {/* Sidebar container */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-slate-950 border-r border-slate-900 flex flex-col transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
@@ -51,11 +70,17 @@ export const Sidebar = ({ isOpen, onClose }) => {
             <div className="w-8 h-8 rounded-lg bg-indigo-600/15 border border-indigo-500/30 flex items-center justify-center">
               <Sparkles className="w-4 h-4 text-indigo-400" />
             </div>
-            <span className="text-lg font-bold text-white tracking-tight">Zyllora</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-lg font-bold text-white tracking-tight">Zyllora</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 font-semibold uppercase">
+                Beta
+              </span>
+            </div>
           </NavLink>
           <button
             onClick={onClose}
             className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-900"
+            aria-label="Close sidebar"
           >
             <X className="w-5 h-5" />
           </button>
@@ -82,42 +107,64 @@ export const Sidebar = ({ isOpen, onClose }) => {
                   <Icon className="w-4 h-4" />
                   <span>{item.label}</span>
                 </div>
-                {item.badge && (
-                  <span className="text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-500">
-                    {item.badge}
-                  </span>
-                )}
               </NavLink>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setFeedbackOpen(true)}
+            className="w-full flex items-center space-x-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-400 hover:text-indigo-300 hover:bg-slate-900/60 transition-all duration-150"
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            <span>Feedback & Bugs</span>
+          </button>
         </nav>
 
-        {/* Usage Indicator Widget */}
+        {/* Live Usage Quota Indicator */}
         <div className="mx-4 mb-4 p-4 rounded-xl bg-slate-900/60 border border-slate-800/80">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-300 mb-2">
+          <div className="flex items-center justify-between text-xs font-medium text-slate-300 mb-2.5">
             <span className="flex items-center gap-1.5">
               <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
-              Monthly Quota
+              Beta Quotas
             </span>
-            <span className="text-indigo-400 font-semibold">Tier: Free</span>
+            <span className="text-indigo-400 font-semibold">Free Plan</span>
           </div>
-          <div className="space-y-2 text-xs">
+          <div className="space-y-2.5 text-xs">
             <div>
               <div className="flex justify-between text-slate-400 text-[11px] mb-1">
                 <span>PDF Documents</span>
-                <span>0 / 5</span>
+                <span>{docUsed} / {docLimit}</span>
               </div>
               <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-indigo-500 rounded-full" style={{ width: '0%' }} />
+                <div
+                  className="h-full bg-indigo-500 rounded-full transition-all"
+                  style={{ width: `${pct(docUsed, docLimit)}%` }}
+                />
               </div>
             </div>
             <div>
               <div className="flex justify-between text-slate-400 text-[11px] mb-1">
                 <span>Tutor Queries</span>
-                <span>0 / 50</span>
+                <span>{msgUsed} / {msgLimit}</span>
               </div>
               <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-indigo-500 rounded-full" style={{ width: '0%' }} />
+                <div
+                  className="h-full bg-indigo-500 rounded-full transition-all"
+                  style={{ width: `${pct(msgUsed, msgLimit)}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between text-slate-400 text-[11px] mb-1">
+                <span>Quizzes Generated</span>
+                <span>{quizUsed} / {quizLimit}</span>
+              </div>
+              <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-indigo-500 rounded-full transition-all"
+                  style={{ width: `${pct(quizUsed, quizLimit)}%` }}
+                />
               </div>
             </div>
           </div>
@@ -134,7 +181,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
                 {profile?.full_name || user?.user_metadata?.full_name || 'Student'}
               </p>
               <p className="text-[11px] text-slate-500 truncate">
-                {user?.email || 'alex.mercer@university.edu'}
+                {user?.email || 'student@university.edu'}
               </p>
             </div>
           </div>
@@ -147,6 +194,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
           </button>
         </div>
       </aside>
+
+      <BetaFeedbackModal isOpen={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 };

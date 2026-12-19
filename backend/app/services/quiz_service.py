@@ -21,6 +21,7 @@ from app.schemas.quiz import (
 from app.services.ai.factory import get_llm_provider
 from app.services.document_db import document_db
 from app.services.retrieval_service import retrieval_service
+from app.services.usage_service import usage_service
 from app.utils.logger import logger
 
 QUIZ_DISCLAIMER = (
@@ -335,6 +336,9 @@ class QuizService:
         """
         Generates a validated MCQ quiz for a processed document owned by user_id.
         """
+        # Enforce monthly quiz quota & per-minute rate limit
+        usage_service.enforce_quiz_quota(user_id)
+
         # 1. Verify document ownership and readiness
         doc = document_db.get_document(request.document_id, user_id)
         if not doc:
@@ -422,12 +426,12 @@ class QuizService:
                 temperature=0.2,
             )
         except Exception as e:
-            logger.error(f"Quiz generation AI call failed: {e}", exc_info=True)
+            logger.error(f"Quiz generation AI call failed: {type(e).__name__}: {e}", exc_info=True)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail={
                     "error_code": "AI_PROVIDER_ERROR",
-                    "message": f"Unable to generate quiz from AI provider: {str(e)}",
+                    "message": "AI quiz generation is temporarily unavailable. Please try again in a moment.",
                 },
             )
 
@@ -471,6 +475,15 @@ class QuizService:
             scope=request.scope,
             topic=request.topic,
             questions=valid_questions,
+        )
+
+        usage_service.record_quiz_generation(
+            user_id=user_id,
+            document_id=request.document_id,
+            quiz_id=quiz_id,
+            num_questions=len(valid_questions),
+            prompt_text=system_prompt + "\n" + user_prompt,
+            output_char_count=sum(len(q["question_text"]) + len(q["explanation"]) for q in valid_questions),
         )
 
         return self._to_public_quiz_detail(saved_quiz)

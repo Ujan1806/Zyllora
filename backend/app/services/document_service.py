@@ -16,6 +16,7 @@ from app.services.chunking_service import chunking_service
 from app.services.embedding_service import embedding_service
 from app.services.storage_service import storage_service
 from app.services.document_db import document_db
+from app.services.usage_service import usage_service
 
 
 class DocumentService:
@@ -30,9 +31,11 @@ class DocumentService:
         file: UploadFile,
     ) -> Dict[str, Any]:
         """
-        Validates the incoming upload, persists the raw PDF privately,
+        Validates the incoming upload, enforces quotas, persists the raw PDF privately,
         registers the database record, and queues background processing.
         """
+        usage_service.enforce_document_quota(user_id)
+
         # 1. Filename & extension validation
         filename = file.filename or "uploaded_document.pdf"
         if not filename.lower().endswith(".pdf"):
@@ -44,8 +47,26 @@ class DocumentService:
                 },
             )
 
-        # 2. Read bytes and enforce size limits
-        file_bytes = await file.read()
+        # 2. Read bounded chunks and enforce size limits before loading huge payloads into RAM
+        max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
+        chunks_buf = []
+        total_read = 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total_read += len(chunk)
+            if total_read > max_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail={
+                        "error_code": "FILE_TOO_LARGE",
+                        "message": f"File size exceeds maximum allowed limit of {settings.MAX_FILE_SIZE_MB} MB.",
+                    },
+                )
+            chunks_buf.append(chunk)
+
+        file_bytes = b"".join(chunks_buf)
         file_size = len(file_bytes)
 
         if file_size == 0:
@@ -54,16 +75,6 @@ class DocumentService:
                 detail={
                     "error_code": "EMPTY_FILE",
                     "message": "Uploaded file is empty (0 bytes).",
-                },
-            )
-
-        max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
-        if file_size > max_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail={
-                    "error_code": "FILE_TOO_LARGE",
-                    "message": f"File size ({file_size / (1024 * 1024):.1f} MB) exceeds maximum allowed limit of {settings.MAX_FILE_SIZE_MB} MB.",
                 },
             )
 
@@ -110,6 +121,9 @@ class DocumentService:
             file_size=file_size,
             status="processing",
         )
+
+        # 7. Record usage telemetry
+        usage_service.record_pdf_upload(user_id=user_id, document_id=document_id, file_size=file_size)
 
         return {
             "document": doc_record,

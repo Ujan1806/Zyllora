@@ -143,13 +143,18 @@ async def get_document_file(
                 "message": "The PDF file could not be found in storage.",
             },
         )
+    safe_title = "".join(c if c.isalnum() or c in (" ", "-", "_", ".") else "_" for c in (doc["title"] or "document")).strip()
+    if not safe_title.lower().endswith(".pdf"):
+        safe_title += ".pdf"
+
     return Response(
         content=file_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'inline; filename="{doc["title"]}"',
+            "Content-Disposition": f'inline; filename="{safe_title}"',
             "Content-Length": str(len(file_bytes)),
             "Cache-Control": "private, max-age=3600",
+            "X-Content-Type-Options": "nosniff",
         },
     )
 

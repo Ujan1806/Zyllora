@@ -168,6 +168,38 @@ class DocumentDB:
                 CREATE INDEX IF NOT EXISTS idx_quizzes_user ON quizzes(user_id, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_quiz_questions_quiz ON quiz_questions(quiz_id, question_index ASC);
                 CREATE INDEX IF NOT EXISTS idx_quiz_attempts_quiz ON quiz_attempts(quiz_id, completed_at DESC);
+
+                CREATE TABLE IF NOT EXISTS usage_records (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    metric_type TEXT NOT NULL CHECK(metric_type IN ('pdf_upload', 'chat_message', 'quiz_generation')),
+                    quantity INTEGER NOT NULL DEFAULT 1,
+                    metadata TEXT DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS feedback_reports (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT,
+                    category TEXT NOT NULL CHECK(category IN ('feedback', 'bug_report', 'feature_request', 'ai_quality')),
+                    subject TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    page_context TEXT,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS beta_events (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT,
+                    event_name TEXT NOT NULL,
+                    metadata TEXT DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_usage_user_metric ON usage_records(user_id, metric_type, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback_reports(user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_beta_events_name ON beta_events(event_name, created_at DESC);
             """)
 
             # Upgrade columns if upgrading existing database
@@ -991,6 +1023,156 @@ class DocumentDB:
                 d["completed_at"] = datetime.fromisoformat(d["completed_at"])
                 attempts.append(d)
             return attempts
+
+    # --------------------------------------------------------------------------
+    # Usage Quotas, Cost Control & Beta Feedback Operations (Week 6)
+    # --------------------------------------------------------------------------
+    def count_user_documents(self, user_id: str) -> int:
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) as cnt FROM documents WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def record_usage(
+        self,
+        record_id: str,
+        user_id: str,
+        metric_type: str,
+        quantity: int = 1,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        now = datetime.utcnow().isoformat()
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO usage_records (id, user_id, metric_type, quantity, metadata, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (record_id, user_id, metric_type, quantity, json.dumps(metadata or {}), now),
+            )
+
+    def get_user_monthly_usage(self, user_id: str) -> Dict[str, int]:
+        """Aggregates usage counts for the current UTC calendar month."""
+        month_prefix = datetime.utcnow().strftime("%Y-%m")
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT metric_type, COALESCE(SUM(quantity), 0) as total
+                FROM usage_records
+                WHERE user_id = ? AND created_at LIKE ?
+                GROUP BY metric_type
+                """,
+                (user_id, f"{month_prefix}%"),
+            ).fetchall()
+            counts = {"pdf_upload": 0, "chat_message": 0, "quiz_generation": 0}
+            for r in rows:
+                counts[r["metric_type"]] = int(r["total"])
+            return counts
+
+    def get_usage_resource_summary(self, user_id: Optional[str] = None) -> Dict[str, Any]:
+        """Summarizes request counts and estimated tokens per feature for cost analysis."""
+        with self._get_connection() as conn:
+            if user_id:
+                rows = conn.execute(
+                    "SELECT metric_type, quantity, metadata FROM usage_records WHERE user_id = ?",
+                    (user_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT metric_type, quantity, metadata FROM usage_records"
+                ).fetchall()
+
+        breakdown: Dict[str, Dict[str, Any]] = {
+            "pdf_upload": {"requests": 0, "estimated_tokens": 0, "total_bytes": 0},
+            "chat_message": {"requests": 0, "estimated_tokens": 0},
+            "quiz_generation": {"requests": 0, "estimated_tokens": 0},
+        }
+
+        for r in rows:
+            mtype = r["metric_type"]
+            if mtype not in breakdown:
+                continue
+            meta = json.loads(r["metadata"] or "{}")
+            breakdown[mtype]["requests"] += int(r["quantity"] or 1)
+            breakdown[mtype]["estimated_tokens"] += int(meta.get("estimated_total_tokens", 0))
+            if mtype == "pdf_upload":
+                breakdown[mtype]["total_bytes"] += int(meta.get("file_size_bytes", 0))
+
+        # Rank feature consuming the highest estimated tokens
+        ai_features = ["chat_message", "quiz_generation"]
+        highest_token_feature = max(ai_features, key=lambda f: breakdown[f]["estimated_tokens"])
+
+        return {
+            "scope": "user" if user_id else "global",
+            "breakdown": breakdown,
+            "total_estimated_tokens": sum(v["estimated_tokens"] for v in breakdown.values()),
+            "highest_token_consumer": highest_token_feature,
+        }
+
+    def save_feedback_report(
+        self,
+        report_id: str,
+        user_id: Optional[str],
+        category: str,
+        subject: str,
+        message: str,
+        page_context: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        now = datetime.utcnow().isoformat()
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO feedback_reports (id, user_id, category, subject, message, page_context, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+                """,
+                (report_id, user_id, category, subject, message, page_context, now),
+            )
+        return {
+            "id": report_id,
+            "user_id": user_id,
+            "category": category,
+            "subject": subject,
+            "message": message,
+            "page_context": page_context,
+            "status": "open",
+            "created_at": datetime.fromisoformat(now),
+        }
+
+    def list_feedback_reports(self, user_id: str) -> List[Dict[str, Any]]:
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM feedback_reports
+                WHERE user_id = ?
+                ORDER BY created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            out = []
+            for r in rows:
+                d = dict(r)
+                d["created_at"] = datetime.fromisoformat(d["created_at"])
+                out.append(d)
+            return out
+
+    def record_beta_event(
+        self,
+        event_id: str,
+        user_id: Optional[str],
+        event_name: str,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        now = datetime.utcnow().isoformat()
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO beta_events (id, user_id, event_name, metadata, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (event_id, user_id, event_name, json.dumps(metadata or {}), now),
+            )
 
 
 document_db = DocumentDB()

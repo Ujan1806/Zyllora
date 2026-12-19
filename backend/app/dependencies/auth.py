@@ -14,8 +14,12 @@ def verify_supabase_jwt(token: str) -> dict:
     Verifies a Supabase JWT and returns the decoded payload claims.
     Validates token signature against SUPABASE_JWT_SECRET, checks expiration and audience.
     """
-    # In development mode, allow the frontend demo preview token for immediate testing
-    if settings.ENVIRONMENT == "development" and (token == "demo-preview-token" or token.startswith("demo-token-")):
+    # Demo preview token is strictly permitted ONLY in local development when explicitly enabled
+    if (
+        settings.ENVIRONMENT == "development"
+        and settings.ENABLE_DEMO_PREVIEW_AUTH
+        and (token == "demo-preview-token" or token.startswith("demo-token-"))
+    ):
         return {
             "sub": "demo-user-12345",
             "email": "alex.mercer@university.edu",
@@ -26,22 +30,21 @@ def verify_supabase_jwt(token: str) -> dict:
             },
         }
 
-    # Guard against unconfigured JWT secret in development
+    # Guard against unconfigured JWT secret
     if not settings.SUPABASE_JWT_SECRET or "placeholder" in settings.SUPABASE_JWT_SECRET.lower():
         logger.warning(
             "SUPABASE_JWT_SECRET is unset or using a placeholder. "
-            "Please configure SUPABASE_JWT_SECRET in your backend/.env file from Supabase Dashboard > Settings > API."
+            "Configure SUPABASE_JWT_SECRET in backend/.env from Supabase Dashboard > Settings > API."
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail={
                 "error_code": "AUTH_CONFIGURATION_ERROR",
-                "message": "Backend Supabase JWT secret is not configured. Set SUPABASE_JWT_SECRET in backend/.env",
+                "message": "Authentication service is not configured.",
             },
         )
 
     try:
-        # Supabase defaults to HS256 for symmetric JWT secret
         payload = jwt.decode(
             token,
             settings.SUPABASE_JWT_SECRET,
@@ -60,23 +63,17 @@ def verify_supabase_jwt(token: str) -> dict:
             headers={"WWW-Authenticate": "Bearer"},
         )
     except jwt.InvalidAudienceError:
-        # Sometimes tokens may have different audience or missing audience depending on client setup
-        try:
-            payload = jwt.decode(
-                token,
-                settings.SUPABASE_JWT_SECRET,
-                algorithms=["HS256", "ES256"],
-                options={"verify_aud": False},
-            )
-            return payload
-        except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={"error_code": "INVALID_TOKEN", "message": f"Invalid token: {str(e)}"},
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+        logger.warning("JWT rejected due to invalid audience claim.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "error_code": "INVALID_TOKEN_AUDIENCE",
+                "message": "Invalid authentication token audience. Authorization denied.",
+            },
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     except jwt.InvalidTokenError as e:
-        logger.warning(f"JWT validation failure: {str(e)}")
+        logger.warning(f"JWT validation failure: {type(e).__name__}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={

@@ -166,6 +166,39 @@ export const LandingPage = () => {
           </div>
         </section>
 
+        {/* Transparent Free Beta Plan Section */}
+        <section className="py-16 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="p-8 rounded-2xl bg-slate-900/50 border border-slate-800/90 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="space-y-2 max-w-xl">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-300">
+                Limited Public Beta — Free Plan
+              </span>
+              <h3 className="text-xl font-bold text-white">Transparent Study Limits Included Free</h3>
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                Start learning with generous monthly allowances and zero credit card required. AI outputs cite your PDFs and include built-in quality checks, though students should verify key academic facts against cited pages.
+              </p>
+            </div>
+            <ul className="grid grid-cols-2 gap-3 text-xs text-slate-300 flex-shrink-0 w-full md:w-auto">
+              <li className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                <strong className="block text-indigo-300 text-sm">5 PDFs</strong>
+                Active library slots
+              </li>
+              <li className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                <strong className="block text-indigo-300 text-sm">200 Pages</strong>
+                Max per PDF (50 MB)
+              </li>
+              <li className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                <strong className="block text-indigo-300 text-sm">50 Queries</strong>
+                Monthly AI tutor chats
+              </li>
+              <li className="p-3 rounded-xl bg-slate-950 border border-slate-800">
+                <strong className="block text-indigo-300 text-sm">10 Quizzes</strong>
+                Monthly MCQ tests
+              </li>
+            </ul>
+          </div>
+        </section>
+
         {/* Bottom CTA Banner */}
         <section className="py-20 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="p-10 md:p-14 rounded-3xl bg-gradient-to-b from-indigo-950/40 to-slate-900/60 border border-indigo-500/30">

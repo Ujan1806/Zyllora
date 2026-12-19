@@ -609,4 +609,78 @@ export const apiClient = {
 
     return await response.json();
   },
+
+  /**
+   * ==========================================
+   * USAGE QUOTAS, FEEDBACK & ANALYTICS (WEEK 6)
+   * ==========================================
+   */
+
+  /**
+   * Get authenticated user's live usage & free-plan quotas: GET /api/v1/usage/me
+   */
+  async getMyUsage(token) {
+    if (!token) return null;
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/usage/me`, {
+        method: 'GET',
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+      if (!response.ok) return null;
+      return await response.json();
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Submit beta feedback or bug report: POST /api/v1/feedback
+   */
+  async submitFeedback(payload, token) {
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${API_BASE_URL}/feedback`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.message || 'Failed to submit feedback report');
+    }
+
+    return await response.json();
+  },
+
+  /**
+   * Record lightweight privacy-safe product analytics event: POST /api/v1/feedback/analytics
+   */
+  async trackBetaEvent(eventName, metadata = {}, token = null) {
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      await fetch(`${API_BASE_URL}/feedback/analytics`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ event_name: eventName, metadata }),
+      });
+    } catch {
+      // Never block UI on non-critical telemetry
+    }
+  },
 };

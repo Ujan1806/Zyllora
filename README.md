@@ -141,3 +141,13 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 - [x] Interactive Quiz Taking & Results UI (`QuizSessionPage.jsx`): Progress bar, elapsed timer, question navigator palette, submission confirmation modal, detailed score breakdown, per-question explanations with source page links, retake support, and attempt history reopening (`GET /quizzes/{id}/results`).
 - [x] Database migration `005_quizzes_and_assessments.sql` extending `quizzes`, `quiz_questions`, and `quiz_attempts` with RLS policies.
 - [x] 37 automated unit and integration tests passing with 100% success rate.
+
+### Week 6 — Testing, Security, Deployment & Beta Launch
+- [x] Security hardening: strict JWT audience enforcement, production block on demo tokens, log secret redaction filter, bounded streaming upload reads, sanitized `Content-Disposition` headers + `X-Content-Type-Options: nosniff`, student prompt-injection boundary (`<student_question>`), and sanitized AI error messages.
+- [x] Quota & cost controls (`UsageService` + `SlidingWindowRateLimiter`): configurable free-plan limits (`5` PDFs, `50` monthly messages, `10` monthly quizzes, per-minute rate limit), live `usage_records` telemetry, `/api/v1/usage/me`, and `/api/v1/usage/summary`.
+- [x] Fixed metadata persistence for `practice_questions` & `guiding_questions` in `tutor_service.py`, document readiness guard in chat, multi-page citation regex in `mock_provider.py`, and hybrid lexical fallback in `retrieval_service.py`.
+- [x] Beta Launch & Trust UI: `LegalPage.jsx` (`/legal/privacy`, `/legal/terms`, `/legal/ai-disclaimer`, `/legal/acceptable-use`), `BetaFeedbackModal.jsx` wired to `POST /api/v1/feedback`, live free-plan quota bars in `Sidebar.jsx`, and transparent Free Beta limits section on `LandingPage.jsx`.
+- [x] Multi-discipline AI quality evaluation (`backend/tests/eval_ai_quality.py`, `docs/AI_EVALUATION_REPORT.md`).
+- [x] Production deployment configs & guides (`backend/Dockerfile`, `backend/.dockerignore`, `frontend/vercel.json`, `frontend/public/_redirects`, `docs/DEPLOYMENT_GUIDE.md`, `docs/LEGAL_AND_TRUST_DRAFTS.md`).
+- [x] Database migration `006_beta_usage_and_feedback.sql`.
+- [x] 45 automated unit, security, E2E, and evaluation tests passing with 100% success rate.

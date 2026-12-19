@@ -14,6 +14,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { TutorWorkspacePage } from './pages/TutorWorkspacePage';
 import { QuizzesPage } from './pages/QuizzesPage';
 import { QuizSessionPage } from './pages/QuizSessionPage';
+import { LegalPage } from './pages/LegalPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 export default function App() {
@@ -26,6 +27,8 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/legal" element={<LegalPage />} />
+          <Route path="/legal/:docType" element={<LegalPage />} />
 
           {/* Protected Routes */}
           <Route

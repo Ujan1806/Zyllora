@@ -1,10 +1,12 @@
 import io
+import uuid
 import jwt
 import pytest
 import pymupdf
 from fastapi.testclient import TestClient
 from app.main import app
 from app.config import settings
+from app.services.usage_service import rate_limiter
 
 client = TestClient(app)
 
@@ -35,10 +37,15 @@ def make_pdf_stream(text: str = "Sample academic syllabus content.") -> io.Bytes
 
 @pytest.fixture(autouse=True)
 def setup_test_jwt_secret():
+    rate_limiter.reset()
     original = settings.SUPABASE_JWT_SECRET
+    original_docs = settings.FREE_MAX_DOCUMENTS
     settings.SUPABASE_JWT_SECRET = TEST_SECRET
+    settings.FREE_MAX_DOCUMENTS = 50
     yield
+    rate_limiter.reset()
     settings.SUPABASE_JWT_SECRET = original
+    settings.FREE_MAX_DOCUMENTS = original_docs
 
 
 def test_upload_pdf_requires_authentication():

@@ -167,12 +167,19 @@ class MockLLMProvider(BaseLLMProvider):
         if schema.__name__ == "GeneratedQuizPayload":
             return self._generate_mock_quiz(user_prompt, schema)
 
-        # Check if user prompt contains context passages with [Page X] or [Chunk ID]
+        # Check if user prompt contains context passages with [Page X] or [Pages X-Y] and [Chunk ID]
         citations = []
-        page_matches = re.findall(r'Page\s+(\d+)', user_prompt, re.IGNORECASE)
+        page_matches = re.findall(r'Pages?\s+(\d+)(?:-(\d+))?', user_prompt, re.IGNORECASE)
         chunk_matches = re.findall(r'Chunk\s+ID:\s*([a-zA-Z0-9-]+)', user_prompt)
 
-        unique_pages = sorted(list(set(int(p) for p in page_matches)))
+        extracted_pages = []
+        for start_str, end_str in page_matches:
+            extracted_pages.append(int(start_str))
+            if end_str:
+                for p in range(int(start_str) + 1, min(int(end_str), int(start_str) + 3) + 1):
+                    extracted_pages.append(p)
+
+        unique_pages = sorted(list(set(extracted_pages)))
 
         for i, page_num in enumerate(unique_pages[:3]):
             chunk_id = chunk_matches[i] if i < len(chunk_matches) else f"chunk-{page_num}"
